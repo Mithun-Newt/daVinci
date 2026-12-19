@@ -77,7 +77,18 @@ public enum TerminalFailure: Equatable, Sendable {
     /// the SSH cause in `detail`; a recognised cause becomes one sentence and
     /// unknown text is shown exactly as reported, never a generic phrase.
     public func connectionReason(port: UInt16? = nil) -> String {
-        let text = detail
+        let text = Self.normalizeLine(detail)
+        if Self.matches(text, [
+            "host key", "identification has changed", "verification failed",
+            "possible dns spoofing",
+        ]) {
+            return "The saved host key does not match this machine."
+        }
+        if Self.matches(text, [
+            "authenticity of host", "are you sure you want to continue",
+        ]) {
+            return "This machine's host key is not yet trusted."
+        }
         if Self.matches(text, [
             "could not resolve", "nodename nor servname", "name or service not known",
             "host not found", "unknown host",
@@ -92,16 +103,34 @@ public enum TerminalFailure: Equatable, Sendable {
             return "The connection timed out."
         }
         if Self.matches(text, [
-            "host key", "identification has changed", "verification failed",
-        ]) {
-            return "The saved host key does not match this machine."
-        }
-        if Self.matches(text, [
             "permission denied", "authentication failed", "too many authentication failures",
         ]) {
             return "The server rejected the login."
         }
         return text
+    }
+
+    private static func normalizeLine(_ text: String) -> String {
+        var result = ""
+        result.reserveCapacity(text.count)
+        var pendingSpace = false
+        for scalar in text.unicodeScalars {
+            if scalar.value == 0x20 || scalar.value == 0x09
+                || scalar.value == 0x0A || scalar.value == 0x0D
+            {
+                if !result.isEmpty { pendingSpace = true }
+                continue
+            }
+            if scalar.value < 0x20 || scalar.value == 0x7F {
+                continue
+            }
+            if pendingSpace {
+                result.append(" ")
+                pendingSpace = false
+            }
+            result.unicodeScalars.append(scalar)
+        }
+        return result
     }
 
     private static func matches(_ text: String, _ phrases: [String]) -> Bool {

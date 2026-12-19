@@ -1907,9 +1907,12 @@ public final class TerminalWindowSession: NSObject {
                 if case .status(DAVINCI_NOT_CONNECTED.rawValue) = error {
                     // A retry reuses the SSH connection the client already owns.
                 } else {
-                    return .failure(.unreachable(describeRemote(error)))
+                    return .failure(.unreachable(describeRemote(error, diagnostic: client.remoteDiagnostic())))
                 }
             } catch {
+                if let diagnostic = client.remoteDiagnostic(), !diagnostic.text.isEmpty {
+                    return .failure(.unreachable(diagnostic.text))
+                }
                 return .failure(.unreachable("The SSH transport could not start."))
             }
         }
@@ -1919,13 +1922,18 @@ public final class TerminalWindowSession: NSObject {
             do {
                 list = try client.request(method: "window.list")
             } catch let error as DavinciClientError {
-                if isRemote { return .failure(.unreachable(describeRemote(error))) }
+                if isRemote {
+                    return .failure(.unreachable(describeRemote(error, diagnostic: client.remoteDiagnostic())))
+                }
                 if case let .daemon(code, _) = error, code == "unsupported" {
                     return .failure(.unsupported(describe(error)))
                 }
                 return .failure(.daemon(describe(error)))
             } catch {
                 if isRemote {
+                    if let diagnostic = client.remoteDiagnostic(), !diagnostic.text.isEmpty {
+                        return .failure(.unreachable(diagnostic.text))
+                    }
                     return .failure(.unreachable("The machine did not answer the daemon request."))
                 }
                 return .failure(.daemon("The daemon did not answer window.list."))
@@ -2027,10 +2035,16 @@ public final class TerminalWindowSession: NSObject {
         }
     }
 
-    /// Remote failures name the cause without repeating the host, which is
-    /// already in the window title. The transport keeps host-key and auth
-    /// details; the window only needs to say what to check.
-    nonisolated private static func describeRemote(_ error: DavinciClientError) -> String {
+    /// Remote failures prefer the sanitized SSH stderr diagnostic when one was
+    /// captured, and fall back to status sentences otherwise. The host name is
+    /// omitted because the window title or toast already carries it.
+    nonisolated private static func describeRemote(
+        _ error: DavinciClientError,
+        diagnostic: RemoteDiagnostic? = nil
+    ) -> String {
+        if let diagnostic, !diagnostic.text.isEmpty {
+            return diagnostic.text
+        }
         switch error {
         case .status(DAVINCI_INVALID_ARGUMENT.rawValue):
             return "The machine name is not a valid SSH destination."

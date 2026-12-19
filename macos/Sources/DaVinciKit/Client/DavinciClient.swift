@@ -21,6 +21,24 @@ public enum TerminalScrollKind: UInt32, Sendable {
     case absolute = 4
 }
 
+/// A bounded, sanitized SSH stderr diagnostic reported by the client transport.
+public struct RemoteDiagnostic: Equatable, Sendable {
+    public enum Kind: UInt32, Equatable, Sendable {
+        case stderr = 1
+        case hostKeyChanged = 2
+        case hostKeyUnknown = 3
+        case authenticationFailed = 4
+    }
+
+    public let kind: Kind
+    public let text: String
+
+    public init(kind: Kind, text: String) {
+        self.kind = kind
+        self.text = text
+    }
+}
+
 private final class WakeBox: @unchecked Sendable {
     var handler: (@MainActor @Sendable () -> Void)?
 }
@@ -80,6 +98,47 @@ public final class DavinciClient: @unchecked Sendable {
                 davinci_client_connect_remote(handle, host, port ?? 0)
             )
         }
+    }
+
+    /// The latest sanitized SSH stderr diagnostic recorded by this client,
+    /// using the ABI's two-call query pattern. Returns nil when none exists.
+    public func remoteDiagnostic() -> RemoteDiagnostic? {
+        var info = davinci_remote_diagnostic(
+            size: MemoryLayout<davinci_remote_diagnostic>.size,
+            kind: DAVINCI_REMOTE_DIAGNOSTIC_NONE.rawValue,
+            reserved: 0,
+            text_len: 0
+        )
+        guard davinci_client_remote_diagnostic(handle, &info, nil, 0) == DAVINCI_OK else {
+            return nil
+        }
+
+        // Retry once if the I/O thread replaced the diagnostic with a longer
+        // line between the length query and the copy call.
+        for _ in 0..<2 {
+            guard info.kind != DAVINCI_REMOTE_DIAGNOSTIC_NONE.rawValue,
+                  info.text_len > 0,
+                  info.text_len <= Self.remoteDiagnosticCapacity,
+                  RemoteDiagnostic.Kind(rawValue: info.kind) != nil
+            else {
+                return nil
+            }
+            var buffer = [UInt8](repeating: 0, count: info.text_len)
+            let status = buffer.withUnsafeMutableBufferPointer { pointer in
+                davinci_client_remote_diagnostic(handle, &info, pointer.baseAddress, pointer.count)
+            }
+            if status == DAVINCI_LIMIT_EXCEEDED { continue }
+            guard status == DAVINCI_OK,
+                  info.text_len > 0,
+                  info.text_len <= buffer.count,
+                  let resolvedKind = RemoteDiagnostic.Kind(rawValue: info.kind)
+            else {
+                return nil
+            }
+            let text = String(decoding: buffer[..<info.text_len], as: UTF8.self)
+            return RemoteDiagnostic(kind: resolvedKind, text: text)
+        }
+        return nil
     }
 
     /// Sends one control request on a short-lived connection and returns its
@@ -295,6 +354,8 @@ public final class DavinciClient: @unchecked Sendable {
 
     /// The ABI's title bound: the protocol's 1 KiB title limit.
     private static let titleCapacity = 1024
+    /// Upper bound accepted for untrusted SSH stderr diagnostic text.
+    private static let remoteDiagnosticCapacity = 4096
 
     private static func check(_ status: davinci_status) throws {
         guard status == DAVINCI_OK else {

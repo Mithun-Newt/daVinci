@@ -17,6 +17,7 @@ public enum RemoteChecks {
         fileDropChecks(check)
         uploadSessionChecks(check)
         connectionReasonChecks(check)
+        remoteDiagnosticChecks(check)
     }
 
     private static func connectionReasonChecks(_ check: (String, Bool) -> Void) {
@@ -62,6 +63,77 @@ public enum RemoteChecks {
             TerminalFailure.versionMismatch(detail: "The terminal engines differ.")
                 .connectionReason() == "The terminal engines differ."
         )
+    }
+
+    private static func remoteDiagnosticChecks(_ check: (String, Bool) -> Void) {
+        func reason(_ detail: String, port: UInt16? = nil) -> String {
+            TerminalFailure.remoteUnreachable(detail: detail).connectionReason(port: port)
+        }
+
+        check(
+            "remote diagnostic: an unknown host key is named",
+            reason("The authenticity of host 'build.example (192.0.2.1)' can't be established.")
+                == "This machine's host key is not yet trusted."
+        )
+        check(
+            "remote diagnostic: a host key prompt is classified as untrusted",
+            reason("Are you sure you want to continue connecting (yes/no/[fingerprint])?")
+                == "This machine's host key is not yet trusted."
+        )
+        check(
+            "remote diagnostic: DNS spoofing is classified as changed host key",
+            reason("POSSIBLE DNS SPOOFING DETECTED!")
+                == "The saved host key does not match this machine."
+        )
+        check(
+            "remote diagnostic: a changed host key banner line is named",
+            reason("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @")
+                == "The saved host key does not match this machine."
+        )
+        check(
+            "remote diagnostic: unknown host key is not misclassified as unresolved host",
+            reason("Unknown host key for build.example.")
+                == "The saved host key does not match this machine."
+        )
+        check(
+            "remote diagnostic: too many auth failures is named",
+            reason("Too many authentication failures for guest")
+                == "The server rejected the login."
+        )
+        check(
+            "remote diagnostic: authentication failed is named",
+            reason("Authentication failed.") == "The server rejected the login."
+        )
+        check(
+            "remote diagnostic: generic timeout is classified",
+            reason("ssh: connect to host build.example port 22: timeout")
+                == "The connection timed out."
+        )
+        check(
+            "remote diagnostic: unknown multiline text normalizes to one clean line",
+            reason("  \u{1b}ssh: kex failed\r\n\treset by peer\u{07}  ")
+                == "ssh: kex failed reset by peer"
+        )
+        check(
+            "remote diagnostic: enum raw values match the C ABI",
+            RemoteDiagnostic.Kind.stderr.rawValue == 1
+                && RemoteDiagnostic.Kind.hostKeyChanged.rawValue == 2
+                && RemoteDiagnostic.Kind.hostKeyUnknown.rawValue == 3
+                && RemoteDiagnostic.Kind.authenticationFailed.rawValue == 4
+        )
+        check(
+            "remote diagnostic: value equality compares kind and text",
+            RemoteDiagnostic(kind: .stderr, text: "Connection refused")
+                == RemoteDiagnostic(kind: .stderr, text: "Connection refused")
+        )
+        if let client = try? DavinciClient(onWake: {}) {
+            check(
+                "remote diagnostic: a fresh client reports no diagnostic",
+                client.remoteDiagnostic() == nil
+            )
+        } else {
+            check("remote diagnostic: a fresh client can be created", false)
+        }
     }
 
     private static func hostChecks(_ check: (String, Bool) -> Void) {
