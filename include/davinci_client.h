@@ -115,6 +115,13 @@ davinci_status davinci_client_send_text(davinci_client *client,
                                         uint64_t stream_id,
                                         const uint8_t *bytes,
                                         size_t len);
+/* Sends an unencoded terminal focus change (0 = focus lost, non-zero = focus
+ * gained) in arrival order with other stream input. The daemon encodes
+ * ESC [ I / ESC [ O only while mode 1004 is enabled. Returns
+ * DAVINCI_NOT_FOUND if the stream is not attached. */
+davinci_status davinci_client_send_focus(davinci_client *client,
+                                         uint64_t stream_id,
+                                         uint8_t focused);
 
 /*
  * Frames. The fixed cell layout is part of the ABI:
