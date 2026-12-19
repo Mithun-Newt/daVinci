@@ -174,7 +174,7 @@ final class TemporaryDaemon: @unchecked Sendable {
                     let payload = "{\"request_id\":\(id),\"result\":\(outcome.result ?? "{}")}"
                     _ = writeFrame(client, type: 4, payload: Data(payload.utf8))
                 }
-            case 32, 33, 35:
+            case 32, 33, 35, 36:
                 recorder.record(
                     type: frame.type,
                     stream: frame.stream,

@@ -1506,8 +1506,10 @@ public final class TerminalWindowSession: NSObject {
         lastDeclaredSizes[paneID] = nil
         liveTitles[paneID] = nil
         view.onProgramTitleChanged = nil
-        if view.streamID != 0 {
-            try? view.client.detach(streamID: view.streamID)
+        let attachedStream = view.streamID
+        view.endSession()
+        if attachedStream != 0 {
+            try? view.client.detach(streamID: attachedStream)
         }
         view.removeFromSuperview()
         if view !== paneView {

@@ -45,6 +45,9 @@ public final class TerminalPaneView: TerminalInputView, TerminalFrameSource, Ter
     /// The find dim, held across incremental scans so typing cannot flicker it.
     private var findDimmed = false
     private var pendingFindRefresh = false
+    private var lastSentFocus: Bool?
+    private var pasteInFlight = false
+    private var deferredFocus: Bool?
 
     public init(client: DavinciClient) {
         WorkspaceChrome.installDesignTokens()
@@ -52,6 +55,9 @@ public final class TerminalPaneView: TerminalInputView, TerminalFrameSource, Ter
         self.surface = TerminalView(frame: .zero)
         super.init(frame: .zero, sink: nil, optionAsAlt: .none, contentView: surface)
         sink = self
+        onFocusChange = { [weak self] focused in
+            self?.handleFocusChange(focused)
+        }
         surface.frameSource = self
         surface.autoresizingMask = [.width, .height]
         surface.scrollLinesHandler = { [weak self] lines in
@@ -106,10 +112,28 @@ public final class TerminalPaneView: TerminalInputView, TerminalFrameSource, Ter
 
     public func begin(streamID: UInt64) {
         self.streamID = streamID
+        pasteInFlight = false
+        deferredFocus = nil
+        lastSentFocus = nil
         resetInteraction()
         // A new view starts with a new mirror, which has no title yet.
         updateProgramTitle([])
+        resetFocusTracking(syncToCurrent: true)
+        if streamID != 0, isEffectivelyFocused {
+            lastSentFocus = true
+            sendFocus(focused: true)
+        }
         surface.invalidateFrame()
+    }
+
+    /// Clears the attached stream and focus tracking before view teardown so
+    /// removal never sends focus events to a detached stream.
+    public func endSession() {
+        streamID = 0
+        pasteInFlight = false
+        deferredFocus = nil
+        lastSentFocus = nil
+        resetFocusTracking(syncToCurrent: false)
     }
 
     public func refresh() {
@@ -558,6 +582,18 @@ public final class TerminalPaneView: TerminalInputView, TerminalFrameSource, Ter
 
     public func sendPaste(_ chunk: PasteChunk) {
         guard streamID != 0 else { return }
+        if !chunk.isLast {
+            pasteInFlight = true
+        }
+        defer {
+            if chunk.isLast {
+                pasteInFlight = false
+                if let pending = deferredFocus {
+                    deferredFocus = nil
+                    handleFocusChange(pending)
+                }
+            }
+        }
         lastPasteChunkCount += 1
         surface.noteInputActivity()
         do {
@@ -571,6 +607,38 @@ public final class TerminalPaneView: TerminalInputView, TerminalFrameSource, Ter
             onError?(error)
         } catch {
             onError?(.status(DAVINCI_NOT_CONNECTED.rawValue))
+        }
+    }
+
+    private func handleFocusChange(_ focused: Bool) {
+        guard streamID != 0 else { return }
+        if lastSentFocus == focused { return }
+        if lastSentFocus == nil && !focused { return }
+        // Defer focus frames until a chunked paste completes so the daemon
+        // does not reject the stream with PasteInterrupted.
+        if pasteInFlight {
+            deferredFocus = focused
+            return
+        }
+        lastSentFocus = focused
+        sendFocus(focused: focused)
+    }
+
+    private func sendFocus(focused: Bool) {
+        guard streamID != 0 else { return }
+        do {
+            try client.sendFocus(streamID: streamID, focused: focused)
+        } catch let error as DavinciClientError {
+            // Losing focus during detach/teardown must not surface a false
+            // connection error overlay.
+            if !focused, case .status(DAVINCI_NOT_FOUND.rawValue) = error {
+                return
+            }
+            onError?(error)
+        } catch {
+            if focused {
+                onError?(.status(DAVINCI_NOT_CONNECTED.rawValue))
+            }
         }
     }
 

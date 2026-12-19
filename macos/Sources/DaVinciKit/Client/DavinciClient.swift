@@ -255,6 +255,14 @@ public final class DavinciClient: @unchecked Sendable {
         }
     }
 
+    /// Sends an unencoded terminal focus transition. The daemon encodes
+    /// `ESC [ I` / `ESC [ O` only while mode 1004 is enabled.
+    public func sendFocus(streamID: UInt64, focused: Bool) throws {
+        try Self.check(
+            davinci_client_send_focus(handle, streamID, focused ? 1 : 0)
+        )
+    }
+
     /// Move the mirror viewport. The daemon (or the local mirror) clamps the
     /// result to retained history; the app never invents a scroll position.
     public func scroll(

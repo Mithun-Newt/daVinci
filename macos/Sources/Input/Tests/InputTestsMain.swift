@@ -274,6 +274,68 @@ struct InputTestsMain {
 
         MouseChecks.run(check)
 
+        let focusWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 120),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let focusContainer = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 120))
+        focusWindow.contentView = focusContainer
+        let focusView = TerminalInputView(frame: NSRect(x: 0, y: 0, width: 100, height: 120))
+        var focusEvents: [Bool] = []
+        focusView.onFocusChange = { focusEvents.append($0) }
+        focusContainer.addSubview(focusView)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: focusWindow)
+        check("focus: no spurious initial false before focus", focusEvents.isEmpty)
+
+        _ = focusWindow.makeFirstResponder(focusView)
+        check("focus: responder in non-key window emits nothing", focusEvents.isEmpty)
+
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: focusWindow)
+        check("focus: becoming key while responder emits true", focusEvents == [true])
+
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: focusWindow)
+        _ = focusView.becomeFirstResponder()
+        check("focus: duplicate focus gains are suppressed", focusEvents == [true])
+
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: focusWindow)
+        check("focus: resigning key while responder emits false", focusEvents == [true, false])
+
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: focusWindow)
+        _ = focusView.resignFirstResponder()
+        check("focus: duplicate focus losses are suppressed", focusEvents == [true, false])
+
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: focusWindow)
+        check("focus: becoming key while not responder emits nothing", focusEvents == [true, false])
+
+        _ = focusWindow.makeFirstResponder(focusView)
+        check("focus: becoming responder in key window emits true", focusEvents == [true, false, true])
+
+        let otherView = TerminalInputView(frame: NSRect(x: 100, y: 0, width: 100, height: 120))
+        var otherEvents: [Bool] = []
+        otherView.onFocusChange = { otherEvents.append($0) }
+        focusContainer.addSubview(otherView)
+        _ = focusWindow.makeFirstResponder(otherView)
+        check("focus: switching responder emits false then true", focusEvents == [true, false, true, false] && otherEvents == [true])
+
+        otherView.removeFromSuperview()
+        check("focus: removing focused view from window emits false", otherEvents == [true, false])
+
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: focusWindow)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: focusWindow)
+        check("focus: removed view unregisters window observers", otherEvents == [true, false])
+
+        let resyncView = TerminalInputView(frame: NSRect(x: 0, y: 0, width: 100, height: 120))
+        var resyncEvents: [Bool] = []
+        focusContainer.addSubview(resyncView)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: focusWindow)
+        _ = focusWindow.makeFirstResponder(resyncView)
+        resyncView.onFocusChange = { resyncEvents.append($0) }
+        resyncView.resetFocusTracking(syncToCurrent: true)
+        _ = resyncView.resignFirstResponder()
+        check("focus: synced already-focused view emits false on resign", resyncEvents == [false])
+
         if failures == 0 {
             print("all input tests passed")
             exit(0)

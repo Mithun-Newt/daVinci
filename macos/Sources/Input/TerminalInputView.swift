@@ -13,6 +13,16 @@ open class TerminalInputView: NSView {
     /// its own bounds when reporting the y-up point.
     public var mouseGeometryProvider: (() -> TerminalMouseGeometry?)?
 
+    /// Called when effective terminal focus (first responder inside a key
+    /// window) changes after the view first becomes focused or is synced.
+    /// Never emits a spurious initial false before focus has been observed.
+    public var onFocusChange: ((Bool) -> Void)?
+
+    /// True while this view is first responder inside a key window.
+    public var isEffectivelyFocused: Bool {
+        isResponder && window != nil && windowIsKey
+    }
+
     /// Fills the host and draws beneath the input handling. The host stays
     /// first responder so preedit, key and pointer events arrive even though
     /// the drawing view is a subview.
@@ -25,6 +35,10 @@ open class TerminalInputView: NSView {
     }
 
     private var mouseTrackingArea: NSTrackingArea?
+    private var isResponder = false
+    private var windowIsKey = false
+    private weak var observedKeyWindow: NSWindow?
+    private var reportedFocus: Bool?
 
     public init(
         frame: NSRect = .zero,
@@ -54,16 +68,96 @@ open class TerminalInputView: NSView {
         nil
     }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     public override var acceptsFirstResponder: Bool { true }
 
     open override func becomeFirstResponder() -> Bool {
+        isResponder = true
         input.activateInputContext()
+        updateEffectiveFocus()
         return true
     }
 
     open override func resignFirstResponder() -> Bool {
+        isResponder = false
         input.deactivateInputContext()
+        updateEffectiveFocus()
         return true
+    }
+
+    open override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== observedKeyWindow {
+            removeWindowKeyObservers()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateWindowKeyObservation(for: window)
+        updateEffectiveFocus()
+    }
+
+    /// Resets focus transition deduplication, optionally syncing with the
+    /// current effective focus state so a view already focused at attach emits
+    /// focus-lost when it later resigns.
+    public func resetFocusTracking(syncToCurrent: Bool = true) {
+        reportedFocus = (syncToCurrent && isEffectivelyFocused) ? true : nil
+    }
+
+    private func removeWindowKeyObservers() {
+        guard let observed = observedKeyWindow else { return }
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: observed)
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: observed)
+        observedKeyWindow = nil
+    }
+
+    private func updateWindowKeyObservation(for window: NSWindow?) {
+        if observedKeyWindow !== window {
+            removeWindowKeyObservers()
+            observedKeyWindow = window
+            if let window {
+                let center = NotificationCenter.default
+                center.addObserver(
+                    self,
+                    selector: #selector(windowDidBecomeKey),
+                    name: NSWindow.didBecomeKeyNotification,
+                    object: window
+                )
+                center.addObserver(
+                    self,
+                    selector: #selector(windowDidResignKey),
+                    name: NSWindow.didResignKeyNotification,
+                    object: window
+                )
+            }
+        }
+        windowIsKey = window?.isKeyWindow == true
+    }
+
+    @objc private func windowDidBecomeKey(_ notification: Notification) {
+        windowIsKey = true
+        updateEffectiveFocus()
+    }
+
+    @objc private func windowDidResignKey(_ notification: Notification) {
+        windowIsKey = false
+        updateEffectiveFocus()
+    }
+
+    private func updateEffectiveFocus() {
+        let focused = isEffectivelyFocused
+        if let previous = reportedFocus {
+            guard previous != focused else { return }
+        } else if !focused {
+            return
+        }
+        reportedFocus = focused
+        onFocusChange?(focused)
     }
 
     open override func layout() {

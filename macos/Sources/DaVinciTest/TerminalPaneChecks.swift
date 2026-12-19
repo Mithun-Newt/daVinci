@@ -19,6 +19,7 @@ enum TerminalPaneChecks {
         paperChecks(check)
         scrollResizeChecks(check)
         liveSocketChecks(check)
+        focusSocketChecks(check)
         if ProcessInfo.processInfo.environment["DAVINCI_LIVE_TEST"] == "1" {
             liveRenderChecks(check)
             liveDaemonChecks(check)
@@ -759,6 +760,179 @@ enum TerminalPaneChecks {
             check("pane: live socket detaches", true)
         } catch {
             check("pane: live socket round trip (\(error))", false)
+        }
+    }
+
+    private static func focusSocketChecks(_ check: (String, Bool) -> Void) {
+        let server: TemporaryDaemon
+        do {
+            server = try TemporaryDaemon()
+        } catch {
+            check("focus: temporary daemon starts", false)
+            return
+        }
+        defer { server.stop() }
+
+        let recorder = server.recorder
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 240),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 240))
+        window.contentView = host
+
+        func waitForReady(_ client: DavinciClient) -> Bool {
+            let deadline = Date().addingTimeInterval(2)
+            while client.connectionState != 1, Date() < deadline {
+                usleep(20_000)
+            }
+            return client.connectionState == 1
+        }
+
+        func entries(for paneID: String) -> [InputRecorder.Entry] {
+            recorder.orderedEntries().filter { $0.paneID == paneID }
+        }
+
+        func waitForEntries(_ paneID: String, count: Int) -> [InputRecorder.Entry] {
+            let deadline = Date().addingTimeInterval(2)
+            while entries(for: paneID).count < count, Date() < deadline {
+                usleep(20_000)
+            }
+            return entries(for: paneID)
+        }
+
+        let gained = Data([1, 0, 0, 0])
+        let lost = Data([0, 0, 0, 0])
+
+        do {
+            let clientA = try DavinciClient(onWake: {})
+            try clientA.connect(socketPath: server.path)
+            let clientB = try DavinciClient(onWake: {})
+            try clientB.connect(socketPath: server.path)
+
+            let createdA = try clientA.request(method: "window.create")
+            let paneA = createdA["pane_id"] as? String ?? ""
+            let createdB = try clientB.request(method: "window.create")
+            let paneB = createdB["pane_id"] as? String ?? ""
+            check("focus: temporary daemon creates two panes", paneA.count == 32 && paneB.count == 32)
+
+            let viewA = TerminalPaneView(client: clientA)
+            var errorsA: [DavinciClientError] = []
+            viewA.onError = { errorsA.append($0) }
+            host.addSubview(viewA)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            _ = window.makeFirstResponder(viewA)
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            usleep(100_000)
+            check("focus: unattached view sends nothing", recorder.inputCount == 0 && errorsA.isEmpty)
+
+            let streamA = try clientA.attach(
+                paneID: paneA,
+                size: PaneViewSize(cols: 80, rows: 24, cellWidth: 8, cellHeight: 16)
+            )
+            let streamB = try clientB.attach(
+                paneID: paneB,
+                size: PaneViewSize(cols: 80, rows: 24, cellWidth: 8, cellHeight: 16)
+            )
+            check("focus: both clients reach ready", waitForReady(clientA) && waitForReady(clientB))
+            usleep(150_000)
+
+            // Attach while window is non-key: no spurious initial false.
+            viewA.begin(streamID: streamA)
+            usleep(100_000)
+            check("focus: attach while unfocused sends no spurious false", entries(for: paneA).isEmpty)
+
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            viewA.send(.text("hi"))
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+
+            let viewB = TerminalPaneView(client: clientB)
+            var errorsB: [DavinciClientError] = []
+            viewB.onError = { errorsB.append($0) }
+            host.addSubview(viewB)
+            viewB.begin(streamID: streamB)
+            _ = window.makeFirstResponder(viewB)
+
+            // Chunked paste must not allow a focus-lost frame between chunks.
+            viewB.sendPaste(PasteChunk(id: 9, text: "ab", isLast: false))
+            _ = viewB.resignFirstResponder()
+            viewB.sendPaste(PasteChunk(id: 9, text: "cd", isLast: true))
+
+            let recordedA = waitForEntries(paneA, count: 5)
+            check(
+                "focus: pane A records ordered focus and input without duplicates",
+                recordedA.count == 5
+                    && recordedA[0].type == 36 && recordedA[0].payload == gained
+                    && recordedA[1].type == 32 && recordedA[1].payload == Data("hi".utf8)
+                    && recordedA[2].type == 36 && recordedA[2].payload == lost
+                    && recordedA[3].type == 36 && recordedA[3].payload == gained
+                    && recordedA[4].type == 36 && recordedA[4].payload == lost
+            )
+
+            let recordedB = waitForEntries(paneB, count: 4)
+            check(
+                "focus: pane B receives gained then defers lost until after paste",
+                recordedB.count == 4
+                    && recordedB[0].type == 36 && recordedB[0].payload == gained
+                    && recordedB[1].type == 35
+                    && recordedB[2].type == 35
+                    && recordedB[3].type == 36 && recordedB[3].payload == lost
+            )
+
+            // Already-focused-at-attach sends gained and later emits lost.
+            let clientC = try DavinciClient(onWake: {})
+            try clientC.connect(socketPath: server.path)
+            let createdC = try clientC.request(method: "window.create")
+            let paneC = createdC["pane_id"] as? String ?? ""
+            let streamC = try clientC.attach(
+                paneID: paneC,
+                size: PaneViewSize(cols: 80, rows: 24, cellWidth: 8, cellHeight: 16)
+            )
+            check("focus: third client reaches ready", waitForReady(clientC))
+            usleep(150_000)
+
+            let viewC = TerminalPaneView(client: clientC)
+            var errorsC: [DavinciClientError] = []
+            viewC.onError = { errorsC.append($0) }
+            host.addSubview(viewC)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            _ = window.makeFirstResponder(viewC)
+            viewC.begin(streamID: streamC)
+            _ = viewC.resignFirstResponder()
+
+            let recordedC = waitForEntries(paneC, count: 2)
+            check(
+                "focus: already-focused view at attach reports gained then lost",
+                recordedC.count == 2
+                    && recordedC[0].type == 36 && recordedC[0].payload == gained
+                    && recordedC[1].type == 36 && recordedC[1].payload == lost
+            )
+
+            // Detaching stops all further focus traffic without error callbacks.
+            viewC.endSession()
+            try clientC.detach(streamID: streamC)
+            viewC.removeFromSuperview()
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            _ = viewC.becomeFirstResponder()
+            _ = viewC.resignFirstResponder()
+            usleep(100_000)
+            check(
+                "focus: detached view sends nothing and triggers no errors",
+                entries(for: paneC).count == 2
+                    && errorsA.isEmpty
+                    && errorsB.isEmpty
+                    && errorsC.isEmpty
+            )
+
+            try clientA.detach(streamID: streamA)
+            try clientB.detach(streamID: streamB)
+        } catch {
+            check("focus: live socket checks (\(error))", false)
         }
     }
 }
