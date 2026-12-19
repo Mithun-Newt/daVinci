@@ -51,6 +51,33 @@ void davinci_client_free(davinci_client *client);
  * connect once. The client owns an I/O thread and invokes the wake callback
  * when the drawable mirror changes. */
 davinci_status davinci_client_connect(davinci_client *client, const char *socket_path);
+
+/* Latest sanitized remote SSH stderr diagnostic for this client. The text is
+ * bounded, stripped of ASCII control characters, untrusted, and meant only
+ * for display (never logging). Pass NULL for buffer to query kind and length
+ * in *out_info. When no diagnostic is recorded, out_info->kind is
+ * DAVINCI_REMOTE_DIAGNOSTIC_NONE, out_info->text_len is 0, and DAVINCI_OK is
+ * returned. */
+typedef enum davinci_remote_diagnostic_kind {
+    DAVINCI_REMOTE_DIAGNOSTIC_NONE = 0,
+    DAVINCI_REMOTE_DIAGNOSTIC_STDERR = 1,
+    DAVINCI_REMOTE_DIAGNOSTIC_HOST_KEY_CHANGED = 2,
+    DAVINCI_REMOTE_DIAGNOSTIC_HOST_KEY_UNKNOWN = 3,
+    DAVINCI_REMOTE_DIAGNOSTIC_AUTHENTICATION_FAILED = 4
+} davinci_remote_diagnostic_kind;
+
+typedef struct davinci_remote_diagnostic {
+    size_t size;
+    uint32_t kind;
+    uint32_t reserved;
+    size_t text_len;
+} davinci_remote_diagnostic;
+
+davinci_status davinci_client_remote_diagnostic(davinci_client *client,
+                                                davinci_remote_diagnostic *out_info,
+                                                uint8_t *buffer,
+                                                size_t capacity);
+
 davinci_status davinci_client_request(davinci_client *client,
                                       uint64_t request_id,
                                       const char *method,

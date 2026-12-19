@@ -41,6 +41,17 @@ _Static_assert(sizeof(davinci_frame) == 160, "frame size");
 _Static_assert(DAVINCI_CLIENT_ABI_VERSION == 1, "ABI version");
 _Static_assert(DAVINCI_OK == 0, "status starts at zero");
 
+_Static_assert(sizeof(davinci_remote_diagnostic) == 24, "remote diagnostic");
+_Static_assert(offsetof(davinci_remote_diagnostic, size) == 0, "remote diagnostic size");
+_Static_assert(offsetof(davinci_remote_diagnostic, kind) == 8, "remote diagnostic kind");
+_Static_assert(offsetof(davinci_remote_diagnostic, reserved) == 12, "remote diagnostic reserved");
+_Static_assert(offsetof(davinci_remote_diagnostic, text_len) == 16, "remote diagnostic text_len");
+_Static_assert(DAVINCI_REMOTE_DIAGNOSTIC_NONE == 0, "diagnostic none starts at zero");
+_Static_assert(DAVINCI_REMOTE_DIAGNOSTIC_STDERR == 1, "diagnostic stderr");
+_Static_assert(DAVINCI_REMOTE_DIAGNOSTIC_HOST_KEY_CHANGED == 2, "diagnostic host key changed");
+_Static_assert(DAVINCI_REMOTE_DIAGNOSTIC_HOST_KEY_UNKNOWN == 3, "diagnostic host key unknown");
+_Static_assert(DAVINCI_REMOTE_DIAGNOSTIC_AUTHENTICATION_FAILED == 4, "diagnostic auth failed");
+
 int main(void) {
     printf("c-abi-layout ok: cell=%zu frame=%zu\n",
            sizeof(davinci_cell), sizeof(davinci_frame));

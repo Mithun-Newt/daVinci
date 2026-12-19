@@ -17,6 +17,21 @@ pub const Status = enum(c_int) {
     io_error = 8,
 };
 
+pub const RemoteDiagnosticKind = enum(u32) {
+    none = 0,
+    stderr = 1,
+    host_key_changed = 2,
+    host_key_unknown = 3,
+    authentication_failed = 4,
+};
+
+pub const RemoteDiagnostic = extern struct {
+    size: usize,
+    kind: u32,
+    reserved: u32,
+    text_len: usize,
+};
+
 pub const ViewSize = extern struct {
     size: usize,
     cols: u16,
@@ -117,6 +132,11 @@ comptime {
     std.debug.assert(@offsetOf(Frame, "row_ids") == 72);
     std.debug.assert(@sizeOf(ViewSize) == 16);
     std.debug.assert(@offsetOf(ViewSize, "cols") == 8);
+    std.debug.assert(@sizeOf(RemoteDiagnostic) == 24);
+    std.debug.assert(@offsetOf(RemoteDiagnostic, "size") == 0);
+    std.debug.assert(@offsetOf(RemoteDiagnostic, "kind") == 8);
+    std.debug.assert(@offsetOf(RemoteDiagnostic, "reserved") == 12);
+    std.debug.assert(@offsetOf(RemoteDiagnostic, "text_len") == 16);
 }
 
 test "ABI structs have the documented sizes" {
@@ -131,4 +151,18 @@ test "ABI structs have the documented sizes" {
     try testing.expectEqual(@as(usize, 32), @sizeOf(Selection));
     try testing.expectEqual(@as(usize, 24), @sizeOf(SearchResult));
     try testing.expectEqual(@as(usize, 160), @sizeOf(Frame));
+}
+
+test "remote diagnostic ABI layout matches the header" {
+    const testing = std.testing;
+    try testing.expectEqual(@as(usize, 24), @sizeOf(RemoteDiagnostic));
+    try testing.expectEqual(@as(usize, 0), @offsetOf(RemoteDiagnostic, "size"));
+    try testing.expectEqual(@as(usize, 8), @offsetOf(RemoteDiagnostic, "kind"));
+    try testing.expectEqual(@as(usize, 12), @offsetOf(RemoteDiagnostic, "reserved"));
+    try testing.expectEqual(@as(usize, 16), @offsetOf(RemoteDiagnostic, "text_len"));
+    try testing.expectEqual(@as(u32, 0), @intFromEnum(RemoteDiagnosticKind.none));
+    try testing.expectEqual(@as(u32, 1), @intFromEnum(RemoteDiagnosticKind.stderr));
+    try testing.expectEqual(@as(u32, 2), @intFromEnum(RemoteDiagnosticKind.host_key_changed));
+    try testing.expectEqual(@as(u32, 3), @intFromEnum(RemoteDiagnosticKind.host_key_unknown));
+    try testing.expectEqual(@as(u32, 4), @intFromEnum(RemoteDiagnosticKind.authentication_failed));
 }
