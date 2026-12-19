@@ -140,6 +140,14 @@ fn pasteFrame(sequence: u64, value: protocol.binary.Paste) !FrameHolder {
     return result;
 }
 
+fn focusFrame(sequence: u64, focused: bool) !FrameHolder {
+    var result: FrameHolder = .{};
+    const bytes = try protocol.binary.encode(&result.storage, .{ .focus = focused });
+    result.len = bytes.len;
+    result.header = .{ .message_type = .focus, .payload_len = @intCast(bytes.len), .stream_id = 9, .sequence = sequence };
+    return result;
+}
+
 const FrameHolder = struct {
     storage: [4096]u8 = undefined,
     len: usize = 0,
@@ -383,4 +391,77 @@ test "forget drops an unfinished paste before a reused handle" {
     const last = try pasteFrame(1, .{ .paste_id = 4, .last = true, .bytes = "cd" });
     const ack = (try router.onFrame(7, last.frame(), streams.lookup())).?;
     try testing.expectEqual(@as(u64, 1), ack.last_accepted);
+}
+
+test "focus frames encode ESC [ I and ESC [ O in arrival order only in mode 1004" {
+    var fixture = try Fixture.init(testing.allocator);
+    defer fixture.deinit();
+    var router = input.Input.init(testing.allocator, .{});
+    defer router.deinit();
+    var streams = Streams{ .target = fixture.target() };
+
+    // Mode 1004 disabled: zero PTY bytes, sequence still advances.
+    const off_in = try focusFrame(1, true);
+    try testing.expectEqual(@as(u64, 1), (try router.onFrame(7, off_in.frame(), streams.lookup())).?.last_accepted);
+    const off_out = try focusFrame(2, false);
+    try testing.expectEqual(@as(u64, 2), (try router.onFrame(7, off_out.frame(), streams.lookup())).?.last_accepted);
+    try fixture.flush();
+    var buffer: [64]u8 = undefined;
+    try testing.expectEqualStrings("", try fixture.read(&buffer));
+
+    // Mode 1004 enabled: focus reports keep exact arrival order with text/key.
+    try fixture.authority.write("\x1b[?1004h");
+    const text_frame = FrameHolder{
+        .storage = blk: {
+            var storage: [4096]u8 = undefined;
+            storage[0] = 'a';
+            break :blk storage;
+        },
+        .len = 1,
+        .header = .{ .message_type = .input, .payload_len = 1, .stream_id = 9, .sequence = 3 },
+    };
+    const gain = try focusFrame(4, true);
+    const key = try keyFrame(5, .{
+        .action = key_press,
+        .flags = 0,
+        .mods = 0,
+        .consumed_mods = 0,
+        .key = key_b,
+        .unshifted = 'b',
+        .text = "b",
+    });
+    const lose = try focusFrame(6, false);
+
+    try testing.expectEqual(@as(u64, 3), (try router.onFrame(7, text_frame.frame(), streams.lookup())).?.last_accepted);
+    try testing.expectEqual(@as(u64, 4), (try router.onFrame(7, gain.frame(), streams.lookup())).?.last_accepted);
+    try testing.expectEqual(@as(u64, 5), (try router.onFrame(7, key.frame(), streams.lookup())).?.last_accepted);
+    try testing.expectEqual(@as(u64, 6), (try router.onFrame(7, lose.frame(), streams.lookup())).?.last_accepted);
+
+    try fixture.flush();
+    try testing.expectEqualStrings("a\x1b[Ib\x1b[O", try fixture.read(&buffer));
+
+    // Mode 1004 disabled again: zero PTY bytes, sequence still advances.
+    try fixture.authority.write("\x1b[?1004l");
+    const off_again = try focusFrame(7, true);
+    try testing.expectEqual(@as(u64, 7), (try router.onFrame(7, off_again.frame(), streams.lookup())).?.last_accepted);
+    try fixture.flush();
+    try testing.expectEqualStrings("", try fixture.read(&buffer));
+}
+
+test "focus frame between paste chunks is rejected" {
+    var fixture = try Fixture.init(testing.allocator);
+    defer fixture.deinit();
+    var router = input.Input.init(testing.allocator, .{});
+    defer router.deinit();
+    var streams = Streams{ .target = fixture.target() };
+
+    const paste = try pasteFrame(1, .{ .paste_id = 4, .last = false, .bytes = "ab" });
+    try testing.expect((try router.onFrame(7, paste.frame(), streams.lookup())) == null);
+
+    const focus = try focusFrame(2, false);
+    try testing.expectError(error.PasteInterrupted, router.onFrame(7, focus.frame(), streams.lookup()));
+
+    try fixture.flush();
+    var buffer: [16]u8 = undefined;
+    try testing.expectEqualStrings("", try fixture.read(&buffer));
 }

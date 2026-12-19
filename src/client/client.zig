@@ -442,6 +442,18 @@ pub const Client = struct {
         try self.queueInput(.paste, payload);
     }
 
+    pub fn sendFocus(self: *Client, stream_id: u64, focused: bool) !void {
+        if (!self.attached or stream_id != self.handle) return error.NotFound;
+        const connection = self.connection orelse return error.NotConnected;
+        var buffer: [4]u8 = undefined;
+        const payload = try protocol.binary.encode(&buffer, .{ .focus = focused });
+        if (self.thread == null) {
+            try connection.sendInputPayload(.focus, payload);
+            return;
+        }
+        try self.queueInput(.focus, payload);
+    }
+
     fn queueInput(self: *Client, message_type: protocol.MessageType, bytes: []const u8) !void {
         const copy = try self.allocator.dupe(u8, bytes);
         errdefer self.allocator.free(copy);

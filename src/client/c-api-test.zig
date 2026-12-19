@@ -2,6 +2,7 @@ const std = @import("std");
 const core = @import("client.zig");
 const abi = @import("abi.zig");
 const attach = @import("attach.zig");
+const protocol = @import("protocol");
 const test_support = @import("test-support.zig");
 
 const testing = std.testing;
@@ -378,4 +379,94 @@ fn stressReader(client: *core.Client, handle: u64, failed: *std.atomic.Value(boo
             return;
         }
     }
+}
+
+const RecordedFrame = struct {
+    message_type: protocol.MessageType,
+    sequence: u64,
+    payload: []const u8,
+};
+
+fn decodeWrittenFrames(
+    allocator: std.mem.Allocator,
+    bytes: []const u8,
+) !std.ArrayList(RecordedFrame) {
+    var frames: std.ArrayList(RecordedFrame) = .empty;
+    errdefer frames.deinit(allocator);
+    var offset: usize = 0;
+    while (offset < bytes.len) {
+        const header = try protocol.decodeHeader(
+            bytes[offset..][0..protocol.header_len],
+            protocol.limits.frame_payload_max,
+        );
+        offset += protocol.header_len;
+        const payload = bytes[offset..][0..header.payload_len];
+        offset += header.payload_len;
+        try frames.append(allocator, .{
+            .message_type = header.message_type,
+            .sequence = header.sequence,
+            .payload = payload,
+        });
+    }
+    return frames;
+}
+
+test "sendFocus validates attachment and preserves FIFO order with text and keys" {
+    const allocator = testing.allocator;
+    const client = try core.Client.init(allocator, null);
+    defer client.deinit();
+
+    try testing.expectError(error.NotFound, client.sendFocus(1, true));
+
+    const memory = try test_support.Memory.init(allocator);
+    defer memory.deinit();
+    const script = try buildScript(allocator);
+    defer allocator.free(script);
+    try memory.push(script);
+    memory.setEof(false);
+
+    client.connection = try client.app.add(.{
+        .machine = 12,
+        .transport = memory.transport(),
+    });
+    const handle = try client.attach(std.mem.readInt(u128, &pane(1), .big), requested());
+    try waitForMirror(client);
+    memory.clearWritten();
+
+    try client.sendText(handle, "a");
+    try client.sendFocus(handle, true);
+    try client.sendKey(handle, .{
+        .size = @sizeOf(abi.Key),
+        .action = 1,
+        .flags = 0,
+        .mods = 0,
+        .consumed_mods = 0,
+        .reserved = .{ 0, 0 },
+        .key = 21,
+        .unshifted = 'b',
+        .text = "b",
+        .text_len = 1,
+    });
+    try client.sendFocus(handle, false);
+    try client.app.step(0);
+
+    var frames = try decodeWrittenFrames(allocator, memory.written());
+    defer frames.deinit(allocator);
+    try testing.expectEqual(@as(usize, 4), frames.items.len);
+
+    try testing.expectEqual(protocol.MessageType.input, frames.items[0].message_type);
+    try testing.expectEqualStrings("a", frames.items[0].payload);
+
+    try testing.expectEqual(protocol.MessageType.focus, frames.items[1].message_type);
+    try testing.expectEqual(@as(u8, 36), @backingInt(frames.items[1].message_type));
+    try testing.expectEqualSlices(u8, &.{ 1, 0, 0, 0 }, frames.items[1].payload);
+
+    try testing.expectEqual(protocol.MessageType.key, frames.items[2].message_type);
+
+    try testing.expectEqual(protocol.MessageType.focus, frames.items[3].message_type);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0 }, frames.items[3].payload);
+
+    try testing.expect(frames.items[0].sequence < frames.items[1].sequence);
+    try testing.expect(frames.items[1].sequence < frames.items[2].sequence);
+    try testing.expect(frames.items[2].sequence < frames.items[3].sequence);
 }

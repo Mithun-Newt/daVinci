@@ -198,6 +198,17 @@ export fn davinci_client_send_text(
     return .ok;
 }
 
+export fn davinci_client_send_focus(
+    client: ?*Client,
+    stream_id: u64,
+    focused: u8,
+) abi.Status {
+    const value = client orelse return .invalid_argument;
+    if (stream_id == 0) return .invalid_argument;
+    value.sendFocus(stream_id, focused != 0) catch |err| return statusFor(err);
+    return .ok;
+}
+
 export fn davinci_client_acquire_frame(
     client: ?*Client,
     stream_id: u64,
@@ -374,4 +385,66 @@ test "client sees terminal and protocol" {
 test "the client engine build matches the daemon's pinned identifier" {
     try std.testing.expect(protocol.handshake.validEngineId(connection.engine_build_id));
     try std.testing.expectEqualStrings("libghostty-vt-1.0.2", connection.engine_build_id);
+}
+
+test "the focus entry point validates arguments and encodes non-zero as gained" {
+    const testing = std.testing;
+    const ts = @import("test-support.zig");
+
+    try testing.expectEqual(abi.Status.invalid_argument, davinci_client_send_focus(null, 1, 1));
+
+    const client = try Client.init(testing.allocator, null);
+    defer client.deinit();
+
+    try testing.expectEqual(abi.Status.invalid_argument, davinci_client_send_focus(client, 0, 1));
+    try testing.expectEqual(abi.Status.not_found, davinci_client_send_focus(client, 1, 1));
+    try testing.expectEqual(abi.Status.not_found, davinci_client_send_focus(client, 1, 0));
+
+    const memory = try ts.Memory.init(testing.allocator);
+    defer memory.deinit();
+    const view: attach.ViewSize = .{ .cols = 16, .rows = 2, .cell_w = 8, .cell_h = 16 };
+    var script: std.ArrayList(u8) = .empty;
+    defer script.deinit(testing.allocator);
+    try ts.appendWelcome(&script, testing.allocator);
+    try ts.appendAttachResponse(&script, testing.allocator, 0, 3, 7);
+    const snapshot = try ts.makeSnapshot(testing.allocator, view, "hi");
+    defer testing.allocator.free(snapshot);
+    try ts.appendSnapshot(&script, testing.allocator, view, 3, 0, 7, snapshot);
+    try memory.push(script.items);
+    memory.setEof(false);
+
+    client.connection = try client.app.add(.{ .machine = 11, .transport = memory.transport() });
+    const handle = try client.attach(1, .{
+        .size = @sizeOf(abi.ViewSize),
+        .cols = view.cols,
+        .rows = view.rows,
+        .cell_width = view.cell_w,
+        .cell_height = view.cell_h,
+    });
+    for (0..200) |_| {
+        try client.app.step(0);
+        if (client.connection.?.mirror() != null) break;
+    }
+    try testing.expect(client.connection.?.mirror() != null);
+    memory.clearWritten();
+
+    // Non-zero byte values other than 1 still encode canonical wire payload [1,0,0,0].
+    try testing.expectEqual(abi.Status.ok, davinci_client_send_focus(client, handle, 2));
+    try testing.expectEqual(abi.Status.ok, davinci_client_send_focus(client, handle, 0));
+    try client.app.step(0);
+
+    const written = memory.written();
+    const frame_len = protocol.header_len + 4;
+    try testing.expectEqual(frame_len * 2, written.len);
+
+    const first = try protocol.decodeHeader(written[0..protocol.header_len], protocol.limits.frame_payload_max);
+    try testing.expectEqual(protocol.MessageType.focus, first.message_type);
+    try testing.expectEqual(@as(u8, 36), @backingInt(first.message_type));
+    try testing.expectEqual(@as(u32, 4), first.payload_len);
+    try testing.expectEqualSlices(u8, &.{ 1, 0, 0, 0 }, written[protocol.header_len..frame_len]);
+
+    const second = try protocol.decodeHeader(written[frame_len..][0..protocol.header_len], protocol.limits.frame_payload_max);
+    try testing.expectEqual(protocol.MessageType.focus, second.message_type);
+    try testing.expectEqual(@as(u32, 4), second.payload_len);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0 }, written[frame_len + protocol.header_len ..]);
 }
