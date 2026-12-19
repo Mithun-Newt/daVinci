@@ -46,12 +46,49 @@ const PathContext = struct {
     path: []const u8,
 };
 
+pub const max_remote_diagnostic_bytes: usize = 1024;
+
+pub const DiagnosticCapture = struct {
+    kind: abi.RemoteDiagnosticKind = .none,
+    len: usize = 0,
+    text: [max_remote_diagnostic_bytes]u8 = undefined,
+
+    fn clear(self: *DiagnosticCapture) void {
+        self.kind = .none;
+        self.len = 0;
+    }
+
+    fn copyFrom(self: *DiagnosticCapture, other: *const DiagnosticCapture) void {
+        self.kind = other.kind;
+        self.len = other.len;
+        if (other.len != 0) @memcpy(self.text[0..other.len], other.text[0..other.len]);
+    }
+
+    pub fn record(self: *DiagnosticCapture, raw_kind: ssh.DiagnosticKind, raw_text: []const u8) void {
+        const kind = diagnosticKindFromSsh(raw_kind);
+        if (diagnosticPriority(kind) <= diagnosticPriority(self.kind)) return;
+        var sanitized: [max_remote_diagnostic_bytes]u8 = undefined;
+        const clean = sanitizeDiagnosticLine(raw_text, &sanitized);
+        if (clean.len == 0) return;
+        self.kind = kind;
+        self.len = clean.len;
+        @memcpy(self.text[0..clean.len], clean);
+    }
+};
+
+const ControlCapture = struct {
+    diagnostic: DiagnosticCapture = .{},
+    upstream: ?ssh.DiagnosticSink = null,
+};
+
 /// Owns the borrowed SSH options for one remote connection. The destination is
 /// duplicated because the C caller's string does not outlive the call; every
 /// other option points at the same static defaults the transport already uses.
 const RemoteContext = struct {
     allocator: std.mem.Allocator,
+    client: *Client,
     destination: [:0]u8,
+    upstream_diagnostics: ?ssh.DiagnosticSink,
     connector: ssh.Connector,
 
     fn deinit(self: *RemoteContext) void {
@@ -88,6 +125,8 @@ pub const Client = struct {
     pending_input_bytes: usize = 0,
     control_response: std.ArrayList(u8) = .empty,
     control_mutex: Mutex = .{},
+    remote_diagnostic: DiagnosticCapture = .{},
+    streaming_diagnostic: DiagnosticCapture = .{},
     connection_state: std.atomic.Value(u8) = std.atomic.Value(u8).init(0),
     frame_sequence: u64 = 0,
     frame_mutex: Mutex = .{},
@@ -211,16 +250,22 @@ pub const Client = struct {
         };
         var effective = options;
         effective.destination = destination;
+        effective.diagnostics = .{
+            .context = context,
+            .onDiagnostic = onStreamingDiagnostic,
+        };
         context.* = .{
             .allocator = self.allocator,
+            .client = self,
             .destination = destination,
+            .upstream_diagnostics = options.diagnostics,
             .connector = ssh.Connector.init(effective),
         };
 
         const machine = randomMachine();
         const connection = self.app.add(.{
             .machine = machine,
-            .connector = context.connector.connection(),
+            .connector = .{ .context = context, .connect = connectRemoteStream },
         }) catch |err| {
             context.deinit();
             return switch (err) {
@@ -230,6 +275,7 @@ pub const Client = struct {
         };
         self.connection = connection;
         self.remote_context = context;
+        self.clearAllRemoteDiagnostics();
         self.start() catch |err| {
             // A failed thread spawn must not leave a connection pointing at
             // the freed connector.
@@ -308,7 +354,75 @@ pub const Client = struct {
         } else if (self.connection) |connection| {
             if (connection.state == .ready) state = if (connection.engine_matches) 1 else 2;
         }
+        const previous = self.connection_state.load(.monotonic);
+        if ((state == 1 or state == 2) and previous != 1 and previous != 2) {
+            self.clearAllRemoteDiagnostics();
+        }
         self.connection_state.store(state, .release);
+    }
+
+    fn clearRemoteDiagnostic(self: *Client) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        self.remote_diagnostic.clear();
+    }
+
+    fn clearAllRemoteDiagnostics(self: *Client) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        self.remote_diagnostic.clear();
+        self.streaming_diagnostic.clear();
+    }
+
+    fn resetStreamingDiagnostic(self: *Client) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        self.streaming_diagnostic.clear();
+    }
+
+    fn replaceRemoteDiagnostic(self: *Client, capture: *const DiagnosticCapture) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        self.remote_diagnostic.copyFrom(capture);
+    }
+
+    fn recordStreamingDiagnostic(self: *Client, diagnostic: ssh.Diagnostic) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        const before_kind = self.streaming_diagnostic.kind;
+        const before_len = self.streaming_diagnostic.len;
+        self.streaming_diagnostic.record(diagnostic.kind, diagnostic.text);
+        if (self.streaming_diagnostic.kind != before_kind or
+            self.streaming_diagnostic.len != before_len)
+        {
+            self.remote_diagnostic.copyFrom(&self.streaming_diagnostic);
+        }
+    }
+
+    /// Reads the latest sanitized remote SSH stderr diagnostic. Passing a null
+    /// buffer queries the kind and required byte length without copying.
+    pub fn remoteDiagnostic(
+        self: *Client,
+        out_info: *abi.RemoteDiagnostic,
+        buffer: ?[*]u8,
+        capacity: usize,
+    ) Error!void {
+        if (out_info.size < @sizeOf(abi.RemoteDiagnostic)) return error.InvalidArgument;
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        out_info.reserved = 0;
+        const kind = self.remote_diagnostic.kind;
+        const needed = self.remote_diagnostic.len;
+        if (kind == .none or needed == 0) {
+            out_info.kind = @intFromEnum(abi.RemoteDiagnosticKind.none);
+            out_info.text_len = 0;
+            return;
+        }
+        out_info.kind = @intFromEnum(kind);
+        out_info.text_len = needed;
+        if (buffer == null) return;
+        if (capacity < needed) return error.LimitExceeded;
+        @memcpy(buffer.?[0..needed], self.remote_diagnostic.text[0..needed]);
     }
 
     pub fn attach(self: *Client, pane_id: u128, size: abi.ViewSize) !u64 {
@@ -468,19 +582,39 @@ pub const Client = struct {
         var response: std.ArrayList(u8) = .empty;
         defer response.deinit(self.allocator);
         if (self.remote_context) |context| {
-            var transport = ssh.open(self.allocator, context.connector.options) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => return error.NotConnected,
+            var capture: ControlCapture = .{
+                .upstream = context.upstream_diagnostics,
             };
-            defer transport.close();
-            try control_mod.requestTransport(
-                self.allocator,
-                transport,
-                request_id,
-                method,
-                params,
-                &response,
-            );
+            var options = context.connector.options;
+            options.diagnostics = .{
+                .context = &capture,
+                .onDiagnostic = onControlDiagnostic,
+            };
+            const outcome: anyerror!void = blk: {
+                var transport = ssh.open(self.allocator, options) catch |err| switch (err) {
+                    error.OutOfMemory => break :blk error.OutOfMemory,
+                    else => break :blk error.NotConnected,
+                };
+                defer transport.close();
+                break :blk control_mod.requestTransport(
+                    self.allocator,
+                    transport,
+                    request_id,
+                    method,
+                    params,
+                    &response,
+                );
+            };
+            outcome catch |err| {
+                // Publish only after close() has drained remaining stderr. If
+                // this control attempt produced no stderr, preserve any prior
+                // diagnostic from the streaming session or earlier failure.
+                if (capture.diagnostic.kind != .none) {
+                    self.replaceRemoteDiagnostic(&capture.diagnostic);
+                }
+                return err;
+            };
+            self.clearRemoteDiagnostic();
         } else {
             const path = if (self.path_context) |context| context.path else return error.NotConnected;
             try control_mod.request(self.allocator, path, request_id, method, params, &response);
@@ -706,6 +840,120 @@ pub const Client = struct {
 fn connectUnix(context: *anyopaque, allocator: std.mem.Allocator) transport_mod.ConnectError!transport_mod.Transport {
     const path: *PathContext = @ptrCast(@alignCast(context));
     return transport_mod.connectUnix(allocator, path.path);
+}
+
+fn connectRemoteStream(
+    raw_context: *anyopaque,
+    allocator: std.mem.Allocator,
+) transport_mod.ConnectError!transport_mod.Transport {
+    const context: *RemoteContext = @ptrCast(@alignCast(raw_context));
+    context.client.resetStreamingDiagnostic();
+    return ssh.open(allocator, context.connector.options) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.Connect,
+    };
+}
+
+fn onStreamingDiagnostic(raw_context: *anyopaque, diagnostic: ssh.Diagnostic) void {
+    const context: *RemoteContext = @ptrCast(@alignCast(raw_context));
+    context.client.recordStreamingDiagnostic(diagnostic);
+    if (context.upstream_diagnostics) |sink| {
+        sink.onDiagnostic(sink.context, diagnostic);
+    }
+}
+
+fn onControlDiagnostic(raw_context: *anyopaque, diagnostic: ssh.Diagnostic) void {
+    const capture: *ControlCapture = @ptrCast(@alignCast(raw_context));
+    capture.diagnostic.record(diagnostic.kind, diagnostic.text);
+    if (capture.upstream) |sink| {
+        sink.onDiagnostic(sink.context, diagnostic);
+    }
+}
+
+fn diagnosticKindFromSsh(kind: ssh.DiagnosticKind) abi.RemoteDiagnosticKind {
+    return switch (kind) {
+        .stderr => .stderr,
+        .host_key_changed => .host_key_changed,
+        .host_key_unknown => .host_key_unknown,
+        .authentication_failed => .authentication_failed,
+    };
+}
+
+fn diagnosticPriority(kind: abi.RemoteDiagnosticKind) u8 {
+    return switch (kind) {
+        .none => 0,
+        .stderr => 1,
+        .authentication_failed => 2,
+        .host_key_unknown => 3,
+        .host_key_changed => 4,
+    };
+}
+
+/// Strips ASCII control characters, collapses/trims whitespace, cuts at a
+/// valid UTF-8 boundary when truncated, and drops empty or decoration-only
+/// lines such as `@@@@...`.
+pub fn sanitizeDiagnosticLine(
+    raw: []const u8,
+    out: *[max_remote_diagnostic_bytes]u8,
+) []const u8 {
+    var len: usize = 0;
+    var pending_space = false;
+    var truncated = false;
+    for (raw) |byte| {
+        if (byte == ' ' or byte == '\t') {
+            if (len > 0) pending_space = true;
+            continue;
+        }
+        if (byte < 0x20 or byte == 0x7F) continue;
+        if (pending_space) {
+            if (len + 1 >= out.len) {
+                truncated = true;
+                break;
+            }
+            out[len] = ' ';
+            len += 1;
+            pending_space = false;
+        }
+        if (len >= out.len) {
+            truncated = true;
+            break;
+        }
+        out[len] = byte;
+        len += 1;
+    }
+    const slice = if (truncated) trimUtf8Tail(out[0..len]) else out[0..len];
+    var has_content = false;
+    for (slice) |byte| {
+        if (std.ascii.isAlphanumeric(byte) or byte >= 0x80) {
+            has_content = true;
+            break;
+        }
+    }
+    return if (has_content) slice else slice[0..0];
+}
+
+fn trimUtf8Tail(slice: []const u8) []const u8 {
+    var end = slice.len;
+    if (end == 0) return slice;
+    var start = end - 1;
+    var steps: usize = 0;
+    while (start > 0 and steps < 3 and (slice[start] & 0xC0) == 0x80) {
+        start -= 1;
+        steps += 1;
+    }
+    const lead = slice[start];
+    const expected: usize = if (lead < 0x80)
+        1
+    else if ((lead & 0xE0) == 0xC0)
+        2
+    else if ((lead & 0xF0) == 0xE0)
+        3
+    else if ((lead & 0xF8) == 0xF0)
+        4
+    else
+        return slice[0..start];
+    if (end - start < expected) end = start;
+    return slice[0..end];
 }
 
 fn randomMachine() u128 {

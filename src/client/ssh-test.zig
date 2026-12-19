@@ -400,3 +400,110 @@ test "allocation failures during open release every resource" {
 
     try testing.checkAllAllocationFailures(testing.allocator, exercise, .{executable});
 }
+
+test "early exit without trailing newline still drains stderr" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    try fixture.installSsh();
+    try fixture.write("stderr", "ssh: Could not resolve hostname early.example", 0o644);
+    try fixture.write("status", "255", 0o644);
+
+    var collector = Collector.init(testing.allocator);
+    defer collector.deinit();
+
+    const transport = try openForTest(&fixture, .{
+        .destination = "early.example",
+        .remote_command = &.{},
+        .diagnostics = collector.sink(),
+    });
+    defer transport.close();
+
+    const output = try readUntilEof(transport, testing.allocator, 2000);
+    defer testing.allocator.free(output);
+
+    try testing.expectEqual(@as(usize, 0), output.len);
+    try testing.expect(collector.anyTextContains("early.example"));
+}
+
+test "write failing with broken pipe still drains stderr" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    try fixture.installSsh();
+    try fixture.write("stderr", "Permission denied (publickey).\n", 0o644);
+    try fixture.write("status", "255", 0o644);
+
+    var collector = Collector.init(testing.allocator);
+    defer collector.deinit();
+
+    const transport = try openForTest(&fixture, .{
+        .destination = "auth.example",
+        .remote_command = &.{},
+        .diagnostics = collector.sink(),
+    });
+    defer transport.close();
+
+    var saw_eof = false;
+    var waited: u64 = 0;
+    while (waited < 2000) : (waited += 5) {
+        _ = transport.write("x") catch |err| switch (err) {
+            error.WouldBlock => {
+                sleepMs(5);
+                continue;
+            },
+            error.EndOfStream => {
+                saw_eof = true;
+                break;
+            },
+            error.Failed => return err,
+        };
+        sleepMs(5);
+    }
+    try testing.expect(saw_eof);
+    try testing.expect(collector.hasKind(.authentication_failed));
+}
+
+test "close drains stderr written after stdout closes" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+
+    var log_buffer: [c.PATH_MAX]u8 = undefined;
+    const log_path = try fixture.path(&log_buffer, "log");
+    const quoted_log = try shellQuote(testing.allocator, log_path);
+    defer testing.allocator.free(quoted_log);
+
+    const body = try std.fmt.allocPrint(
+        testing.allocator,
+        "#!/bin/sh\n" ++
+            "trap 'kill \"$pid\" 2>/dev/null; wait \"$pid\" 2>/dev/null; printf \"ssh: connect to host late.example port 22: Connection refused\\n\" >&2; exit 255' TERM\n" ++
+            "exec 1>&-\n" ++
+            "sleep 5 </dev/null >/dev/null 2>/dev/null &\n" ++
+            "pid=$!\n" ++
+            "printf 'ready\\n' >> {s}\n" ++
+            "wait \"$pid\"\n",
+        .{quoted_log},
+    );
+    defer testing.allocator.free(body);
+    try fixture.write("ssh", body, 0o755);
+
+    var collector = Collector.init(testing.allocator);
+    defer collector.deinit();
+
+    const transport = try openForTest(&fixture, .{
+        .destination = "late.example",
+        .remote_command = &.{},
+        .diagnostics = collector.sink(),
+    });
+    var closed = false;
+    defer if (!closed) transport.close();
+
+    const log = try fixture.waitForLogContains(testing.allocator, "ready", 2000);
+    defer testing.allocator.free(log);
+
+    const output = try readUntilEof(transport, testing.allocator, 2000);
+    defer testing.allocator.free(output);
+    try testing.expectEqual(@as(usize, 0), output.len);
+
+    transport.close();
+    closed = true;
+    try testing.expect(collector.anyTextContains("Connection refused"));
+}

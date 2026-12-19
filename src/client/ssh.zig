@@ -226,8 +226,16 @@ fn read(context: *anyopaque, buffer: []u8) transport_mod.Error!usize {
         switch (c.errno(count)) {
             .AGAIN => return transport_mod.Error.WouldBlock,
             .INTR => continue,
-            .CONNRESET, .NOTCONN => return transport_mod.Error.EndOfStream,
-            else => return transport_mod.Error.Failed,
+            .CONNRESET, .NOTCONN => {
+                drainDiagnostics(self);
+                flushLine(self);
+                return transport_mod.Error.EndOfStream;
+            },
+            else => {
+                drainDiagnostics(self);
+                flushLine(self);
+                return transport_mod.Error.Failed;
+            },
         }
     }
 }
@@ -245,8 +253,16 @@ fn write(context: *anyopaque, bytes: []const u8) transport_mod.Error!usize {
         switch (c.errno(count)) {
             .AGAIN => return transport_mod.Error.WouldBlock,
             .INTR => continue,
-            .PIPE, .CONNRESET, .NOTCONN => return transport_mod.Error.EndOfStream,
-            else => return transport_mod.Error.Failed,
+            .PIPE, .CONNRESET, .NOTCONN => {
+                drainDiagnostics(self);
+                flushLine(self);
+                return transport_mod.Error.EndOfStream;
+            },
+            else => {
+                drainDiagnostics(self);
+                flushLine(self);
+                return transport_mod.Error.Failed;
+            },
         }
     }
 }
@@ -256,8 +272,6 @@ fn closeContext(context: *anyopaque) void {
     if (self.closed) return;
     self.closed = true;
 
-    drainDiagnostics(self);
-    flushLine(self);
     if (self.stdin_fd >= 0) {
         _ = c.close(self.stdin_fd);
         self.stdin_fd = -1;
@@ -266,11 +280,12 @@ fn closeContext(context: *anyopaque) void {
         _ = c.close(self.stdout_fd);
         self.stdout_fd = -1;
     }
-    if (self.stderr_fd >= 0) {
-        _ = c.close(self.stderr_fd);
-        self.stderr_fd = -1;
-    }
+    drainDiagnostics(self);
     terminateChild(self);
+    // Catch stderr emitted after stdout closes while the child is exiting.
+    drainDiagnostics(self);
+    flushLine(self);
+    closeStderr(self);
     self.arena.deinit();
     const allocator = self.allocator;
     allocator.destroy(self);
