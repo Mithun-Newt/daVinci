@@ -393,6 +393,9 @@ test "the focus entry point validates arguments and encodes non-zero as gained" 
 
     try testing.expectEqual(abi.Status.invalid_argument, davinci_client_send_focus(null, 1, 1));
 
+    const memory = try ts.Memory.init(testing.allocator);
+    defer memory.deinit();
+
     const client = try Client.init(testing.allocator, null);
     defer client.deinit();
 
@@ -400,8 +403,6 @@ test "the focus entry point validates arguments and encodes non-zero as gained" 
     try testing.expectEqual(abi.Status.not_found, davinci_client_send_focus(client, 1, 1));
     try testing.expectEqual(abi.Status.not_found, davinci_client_send_focus(client, 1, 0));
 
-    const memory = try ts.Memory.init(testing.allocator);
-    defer memory.deinit();
     const view: attach.ViewSize = .{ .cols = 16, .rows = 2, .cell_w = 8, .cell_h = 16 };
     var script: std.ArrayList(u8) = .empty;
     defer script.deinit(testing.allocator);

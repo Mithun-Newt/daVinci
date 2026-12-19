@@ -413,13 +413,14 @@ fn decodeWrittenFrames(
 
 test "sendFocus validates attachment and preserves FIFO order with text and keys" {
     const allocator = testing.allocator;
+    const memory = try test_support.Memory.init(allocator);
+    defer memory.deinit();
+
     const client = try core.Client.init(allocator, null);
     defer client.deinit();
 
     try testing.expectError(error.NotFound, client.sendFocus(1, true));
 
-    const memory = try test_support.Memory.init(allocator);
-    defer memory.deinit();
     const script = try buildScript(allocator);
     defer allocator.free(script);
     try memory.push(script);
