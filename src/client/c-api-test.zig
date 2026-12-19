@@ -412,10 +412,15 @@ fn shellQuoteAlloc(allocator: std.mem.Allocator, value: []const u8) ![]u8 {
     return out.toOwnedSlice(allocator);
 }
 
+const DiagnosticSnapshot = struct {
+    kind: abi.RemoteDiagnosticKind,
+    text: []const u8,
+};
+
 fn readDiagnosticText(
     client: *core.Client,
     out: *[core.max_remote_diagnostic_bytes]u8,
-) !struct { kind: abi.RemoteDiagnosticKind, text: []const u8 } {
+) !DiagnosticSnapshot {
     var info: abi.RemoteDiagnostic = .{
         .size = @sizeOf(abi.RemoteDiagnostic),
         .kind = 0,
@@ -434,7 +439,7 @@ fn readDiagnosticText(
 fn waitForDiagnostic(
     client: *core.Client,
     out: *[core.max_remote_diagnostic_bytes]u8,
-) !struct { kind: abi.RemoteDiagnosticKind, text: []const u8 } {
+) !DiagnosticSnapshot {
     var attempts: usize = 0;
     while (attempts < 400) : (attempts += 1) {
         const current = try readDiagnosticText(client, out);
