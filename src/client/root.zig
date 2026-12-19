@@ -433,7 +433,7 @@ test "the remote diagnostic entry point validates args and copies in two calls" 
         abi.Status.ok,
         davinci_client_remote_diagnostic(client, &info, null, 0),
     );
-    try testing.expectEqual(@intFromEnum(abi.RemoteDiagnosticKind.none), info.kind);
+    try testing.expectEqual(@backingInt(abi.RemoteDiagnosticKind.none), info.kind);
     try testing.expectEqual(@as(u32, 0), info.reserved);
     try testing.expectEqual(@as(usize, 0), info.text_len);
 
@@ -442,7 +442,7 @@ test "the remote diagnostic entry point validates args and copies in two calls" 
         abi.Status.ok,
         davinci_client_remote_diagnostic(client, &info, &empty_buf, 0),
     );
-    try testing.expectEqual(@intFromEnum(abi.RemoteDiagnosticKind.none), info.kind);
+    try testing.expectEqual(@backingInt(abi.RemoteDiagnosticKind.none), info.kind);
     try testing.expectEqual(@as(u32, 0), info.reserved);
     try testing.expectEqual(@as(usize, 0), info.text_len);
 
@@ -456,7 +456,7 @@ test "the remote diagnostic entry point validates args and copies in two calls" 
         abi.Status.ok,
         davinci_client_remote_diagnostic(client, &info, null, 0),
     );
-    try testing.expectEqual(@intFromEnum(abi.RemoteDiagnosticKind.host_key_changed), info.kind);
+    try testing.expectEqual(@backingInt(abi.RemoteDiagnosticKind.host_key_changed), info.kind);
     try testing.expectEqual(@as(u32, 0), info.reserved);
     try testing.expectEqual(expected.len, info.text_len);
 
@@ -466,7 +466,7 @@ test "the remote diagnostic entry point validates args and copies in two calls" 
         abi.Status.limit_exceeded,
         davinci_client_remote_diagnostic(client, &info, &small, small.len),
     );
-    try testing.expectEqual(@intFromEnum(abi.RemoteDiagnosticKind.host_key_changed), info.kind);
+    try testing.expectEqual(@backingInt(abi.RemoteDiagnosticKind.host_key_changed), info.kind);
     try testing.expectEqual(@as(u32, 0), info.reserved);
     try testing.expectEqual(expected.len, info.text_len);
 
@@ -476,7 +476,7 @@ test "the remote diagnostic entry point validates args and copies in two calls" 
         abi.Status.ok,
         davinci_client_remote_diagnostic(client, &info, &full, full.len),
     );
-    try testing.expectEqual(@intFromEnum(abi.RemoteDiagnosticKind.host_key_changed), info.kind);
+    try testing.expectEqual(@backingInt(abi.RemoteDiagnosticKind.host_key_changed), info.kind);
     try testing.expectEqual(@as(u32, 0), info.reserved);
     try testing.expectEqual(expected.len, info.text_len);
     try testing.expectEqualStrings(expected, &full);

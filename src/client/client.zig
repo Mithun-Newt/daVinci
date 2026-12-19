@@ -414,11 +414,11 @@ pub const Client = struct {
         const kind = self.remote_diagnostic.kind;
         const needed = self.remote_diagnostic.len;
         if (kind == .none or needed == 0) {
-            out_info.kind = @intFromEnum(abi.RemoteDiagnosticKind.none);
+            out_info.kind = @backingInt(abi.RemoteDiagnosticKind.none);
             out_info.text_len = 0;
             return;
         }
-        out_info.kind = @intFromEnum(kind);
+        out_info.kind = @backingInt(kind);
         out_info.text_len = needed;
         if (buffer == null) return;
         if (capacity < needed) return error.LimitExceeded;

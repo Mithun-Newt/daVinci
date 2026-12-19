@@ -160,9 +160,9 @@ test "remote diagnostic ABI layout matches the header" {
     try testing.expectEqual(@as(usize, 8), @offsetOf(RemoteDiagnostic, "kind"));
     try testing.expectEqual(@as(usize, 12), @offsetOf(RemoteDiagnostic, "reserved"));
     try testing.expectEqual(@as(usize, 16), @offsetOf(RemoteDiagnostic, "text_len"));
-    try testing.expectEqual(@as(u32, 0), @intFromEnum(RemoteDiagnosticKind.none));
-    try testing.expectEqual(@as(u32, 1), @intFromEnum(RemoteDiagnosticKind.stderr));
-    try testing.expectEqual(@as(u32, 2), @intFromEnum(RemoteDiagnosticKind.host_key_changed));
-    try testing.expectEqual(@as(u32, 3), @intFromEnum(RemoteDiagnosticKind.host_key_unknown));
-    try testing.expectEqual(@as(u32, 4), @intFromEnum(RemoteDiagnosticKind.authentication_failed));
+    try testing.expectEqual(@as(u32, 0), @backingInt(RemoteDiagnosticKind.none));
+    try testing.expectEqual(@as(u32, 1), @backingInt(RemoteDiagnosticKind.stderr));
+    try testing.expectEqual(@as(u32, 2), @backingInt(RemoteDiagnosticKind.host_key_changed));
+    try testing.expectEqual(@as(u32, 3), @backingInt(RemoteDiagnosticKind.host_key_unknown));
+    try testing.expectEqual(@as(u32, 4), @backingInt(RemoteDiagnosticKind.authentication_failed));
 }

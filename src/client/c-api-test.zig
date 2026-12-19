@@ -423,7 +423,7 @@ fn readDiagnosticText(
         .text_len = 0,
     };
     try client.remoteDiagnostic(&info, null, 0);
-    const kind: abi.RemoteDiagnosticKind = @enumFromInt(info.kind);
+    const kind: abi.RemoteDiagnosticKind = @fromBackingInt(@intCast(info.kind));
     if (kind == .none or info.text_len == 0) {
         return .{ .kind = .none, .text = out[0..0] };
     }
