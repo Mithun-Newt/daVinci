@@ -813,6 +813,7 @@ extension WorkspaceChrome {
             headerControlPressed: tokens.Fill.headerControlPressed,
             headerControlHoverIncreaseContrast: tokens.Fill.headerControlHoverIncreaseContrast,
             headerControlPressedIncreaseContrast: tokens.Fill.headerControlPressedIncreaseContrast,
+            headerControlRestBlend: tokens.Fill.headerControlRestBlend,
             applyEdge: { view, draws, increaseContrast, glass in
                 tokens.applyPaneEdge(
                     to: view,

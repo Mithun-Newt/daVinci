@@ -131,7 +131,10 @@ enum PaneHeaderChecks {
             "header: a split action clears a hover the pointer left",
             commands == [.splitRight]
                 && sameColor(card.headerControlLayerFill(0), .clear)
-                && button.contentTintColor == .secondaryLabelColor
+                && sameColor(
+                    button.contentTintColor,
+                    expectedRestTint(card, button: button)
+                )
         )
 
         card.setHeaderHoveredForCheck(true)
@@ -323,6 +326,41 @@ enum PaneHeaderChecks {
                 && icon?.image != nil
                 && card.headerTitleFrame.minX > card.bodyRect.minX
         )
+    }
+
+    /// The dark at-rest glyph tint: the composited secondary label blended
+    /// toward the live paper by the token fraction. Light and Increase
+    /// Contrast keep `secondaryLabelColor`.
+    private static func expectedRestTint(
+        _ card: WorkspacePaneCardView,
+        button: NSView
+    ) -> NSColor {
+        var expected = NSColor.secondaryLabelColor
+        button.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            guard dark, !WorkspaceMotion.increaseContrast else {
+                expected = .secondaryLabelColor
+                return
+            }
+            let paper = card.paperColor.usingColorSpace(.sRGB) ?? card.paperColor
+            let secondary = NSColor.secondaryLabelColor.usingColorSpace(.sRGB)
+                ?? NSColor.secondaryLabelColor
+            let alpha = secondary.alphaComponent
+            let composited = NSColor(
+                srgbRed: secondary.redComponent * alpha + paper.redComponent * (1 - alpha),
+                green: secondary.greenComponent * alpha + paper.greenComponent * (1 - alpha),
+                blue: secondary.blueComponent * alpha + paper.blueComponent * (1 - alpha),
+                alpha: 1
+            )
+            let fraction = min(max(WorkspaceChrome.current.headerControlRestBlend, 0), 1)
+            expected = NSColor(
+                srgbRed: composited.redComponent * (1 - fraction) + paper.redComponent * fraction,
+                green: composited.greenComponent * (1 - fraction) + paper.greenComponent * fraction,
+                blue: composited.blueComponent * (1 - fraction) + paper.blueComponent * fraction,
+                alpha: 1
+            )
+        }
+        return expected
     }
 
     private static func expectedFill(

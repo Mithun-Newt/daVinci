@@ -61,6 +61,10 @@ public struct WorkspaceChrome: @unchecked Sendable {
     /// The stronger steps Increase Contrast asks for.
     public var headerControlHoverIncreaseContrast: CGFloat
     public var headerControlPressedIncreaseContrast: CGFloat
+    /// How far the dark at-rest header glyph blends from its composited
+    /// `secondaryLabelColor` toward the card's live paper. Mirrors
+    /// `DesignTokens.Fill.headerControlRestBlend`.
+    public var headerControlRestBlend: CGFloat
     /// Draws or clears the comfortable at-rest card edge, strengthens it when
     /// the second flag is true for Increase Contrast, and picks the quiet dark
     /// glass edge when the third flag is true.
@@ -97,6 +101,7 @@ public struct WorkspaceChrome: @unchecked Sendable {
         headerControlPressed: CGFloat,
         headerControlHoverIncreaseContrast: CGFloat,
         headerControlPressedIncreaseContrast: CGFloat,
+        headerControlRestBlend: CGFloat,
         applyEdge: @escaping @MainActor (NSView, Bool, Bool, Bool) -> Void
     ) {
         self.headerFont = headerFont
@@ -129,6 +134,7 @@ public struct WorkspaceChrome: @unchecked Sendable {
         self.headerControlPressed = headerControlPressed
         self.headerControlHoverIncreaseContrast = headerControlHoverIncreaseContrast
         self.headerControlPressedIncreaseContrast = headerControlPressedIncreaseContrast
+        self.headerControlRestBlend = headerControlRestBlend
         self.applyEdge = applyEdge
     }
 
@@ -180,8 +186,9 @@ public struct WorkspaceChrome: @unchecked Sendable {
         headerControlPressed: 0.10,
         headerControlHoverIncreaseContrast: 0.12,
         headerControlPressedIncreaseContrast: 0.18,
+        headerControlRestBlend: 0.30,
         // Workspace cannot import the token module, so the fallback mirrors
-        // `DesignTokens.Line.paneEdgeGlass*`.
+        // `DesignTokens.Line.paneEdge*`.
         applyEdge: { view, drawsEdge, increaseContrast, glass in
             WorkspacePaneEdgeRenderer.apply(
                 to: view,
@@ -330,14 +337,47 @@ public struct WorkspacePaneEdgeStyle: @unchecked Sendable {
             }
             return result
         }
+        let edge = NSColor(name: nil) { appearance in
+            var result = NSColor.separatorColor
+            appearance.performAsCurrentDrawingAppearance {
+                let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                guard dark else {
+                    result = NSColor.separatorColor
+                    return
+                }
+                let paper = NSColor(cgColor: WorkspaceChrome.fallbackPanePaper.cgColor)?
+                    .usingColorSpace(.sRGB) ?? WorkspaceChrome.fallbackPanePaper
+                let separator = NSColor.separatorColor.usingColorSpace(.sRGB)
+                    ?? NSColor.separatorColor
+                let alpha = min(max(separator.alphaComponent, 0), 1)
+                let composite = NSColor(
+                    srgbRed: separator.redComponent * alpha + paper.redComponent * (1 - alpha),
+                    green: separator.greenComponent * alpha + paper.greenComponent * (1 - alpha),
+                    blue: separator.blueComponent * alpha + paper.blueComponent * (1 - alpha),
+                    alpha: 1
+                )
+                let fraction: CGFloat = 0.40
+                result = NSColor(
+                    srgbRed: composite.redComponent * (1 - fraction) + paper.redComponent * fraction,
+                    green: composite.greenComponent * (1 - fraction) + paper.greenComponent * fraction,
+                    blue: composite.blueComponent * (1 - fraction) + paper.blueComponent * fraction,
+                    alpha: 1
+                )
+            }
+            return result
+        }
         let glass = NSColor(name: nil) { appearance in
             var result = NSColor.separatorColor
             appearance.performAsCurrentDrawingAppearance {
                 let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                guard !dark else {
+                    result = NSColor(cgColor: edge.cgColor)?.usingColorSpace(.sRGB) ?? edge
+                    return
+                }
                 let base = NSColor(cgColor: WorkspaceChrome.fallbackWindowTone.cgColor)
                     ?? WorkspaceChrome.fallbackWindowTone
                 result = base.withAlphaComponent(1).blended(
-                    withFraction: dark ? 0.45 : 0.04,
+                    withFraction: 0.04,
                     of: .black
                 ) ?? base.withAlphaComponent(1)
             }
@@ -345,7 +385,7 @@ public struct WorkspacePaneEdgeStyle: @unchecked Sendable {
         }
         return WorkspacePaneEdgeStyle(
             width: 0.5,
-            color: .separatorColor,
+            color: edge,
             glassColor: glass,
             glassWidth: 1,
             increaseContrastWidth: 1,
@@ -372,21 +412,24 @@ public enum WorkspacePaneEdgeRenderer {
             layer.borderColor = nil
             return
         }
-        let colour: NSColor
-        if increaseContrast {
-            colour = style.increaseContrastColor
-        } else if glass {
-            colour = style.glassColor
-        } else {
-            colour = style.color
-        }
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let colour: NSColor
+            let width: CGFloat
+            if increaseContrast {
+                colour = style.increaseContrastColor
+                width = style.increaseContrastWidth
+            } else if glass && !dark {
+                colour = style.glassColor
+                width = style.glassWidth
+            } else {
+                colour = style.color
+                width = style.width
+            }
             let resolved = colour.usingColorSpace(.sRGB) ?? colour
             layer.borderColor = resolved.cgColor
+            layer.borderWidth = width
         }
-        layer.borderWidth = increaseContrast
-            ? style.increaseContrastWidth
-            : (glass ? style.glassWidth : style.width)
     }
 }
 
@@ -1135,6 +1178,7 @@ final class WorkspacePaneCardView: NSView {
 
     @objc private func accessibilityDisplayOptionsChanged(_ note: Notification) {
         applyStyle()
+        header.refreshControlTints()
         updateFocusVeil(animated: false)
     }
 
@@ -1212,10 +1256,11 @@ final class WorkspacePaneCardView: NSView {
         needsLayout = true
     }
 
-    /// A comfortable card draws one plain hairline: the quiet dark glass
-    /// colour in Glass, `separatorColor` in Paper, wider and stronger with
-    /// Increase Contrast. Compact cards are square and share the split view's
-    /// one divider, so they draw no layer edge.
+    /// A comfortable card draws one plain hairline: the shared dimmed border
+    /// in dark for both styles, the quiet light Glass line in light Glass,
+    /// `separatorColor` in light Paper, wider and stronger with Increase
+    /// Contrast. Compact cards are square and share the split view's one
+    /// divider, so they draw no layer edge.
     private func updateEdge() {
         WorkspaceChrome.current.applyEdge(
             self,
@@ -1456,7 +1501,9 @@ private final class HeaderButton: NSButton {
             applyFill(.clear)
             return
         }
-        contentTintColor = isHovering || isPressed ? .labelColor : .secondaryLabelColor
+        contentTintColor = isHovering || isPressed
+            ? .labelColor
+            : restGlyphTint(chrome)
         let fraction: CGFloat
         if isPressed {
             fraction = WorkspaceMotion.increaseContrast
@@ -1477,6 +1524,38 @@ private final class HeaderButton: NSButton {
             fill = paper.blended(withFraction: fraction, of: label) ?? paper
         }
         applyFill(fill)
+    }
+
+    /// Dark at rest dims the glyph by blending its `secondaryLabelColor`,
+    /// composited over the card's live paper, back toward that paper by the
+    /// token fraction. Light and Increase Contrast keep the full label.
+    private func restGlyphTint(_ chrome: WorkspaceChrome) -> NSColor {
+        var result = NSColor.secondaryLabelColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            guard dark, !WorkspaceMotion.increaseContrast else {
+                result = .secondaryLabelColor
+                return
+            }
+            let paper = paperColor.usingColorSpace(.sRGB) ?? paperColor
+            let secondary = NSColor.secondaryLabelColor.usingColorSpace(.sRGB)
+                ?? NSColor.secondaryLabelColor
+            let alpha = secondary.alphaComponent
+            let composited = NSColor(
+                srgbRed: secondary.redComponent * alpha + paper.redComponent * (1 - alpha),
+                green: secondary.greenComponent * alpha + paper.greenComponent * (1 - alpha),
+                blue: secondary.blueComponent * alpha + paper.blueComponent * (1 - alpha),
+                alpha: 1
+            )
+            let fraction = min(max(chrome.headerControlRestBlend, 0), 1)
+            result = NSColor(
+                srgbRed: composited.redComponent * (1 - fraction) + paper.redComponent * fraction,
+                green: composited.greenComponent * (1 - fraction) + paper.greenComponent * fraction,
+                blue: composited.blueComponent * (1 - fraction) + paper.blueComponent * fraction,
+                alpha: 1
+            )
+        }
+        return result
     }
 
     private func applyFill(_ fill: NSColor) {
@@ -2357,6 +2436,12 @@ private final class WorkspacePaneHeaderView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        refreshControlTints()
+    }
+
+    /// Re-reads the controls' glyph tint and fill after an appearance or
+    /// Increase Contrast change.
+    func refreshControlTints() {
         for button in buttons {
             (button as? HeaderButton)?.updateFill()
         }

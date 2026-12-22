@@ -134,6 +134,11 @@ public enum DesignTokens {
         /// stays visible when the system asks for more contrast.
         public static let headerControlHoverIncreaseContrast: CGFloat = 0.12
         public static let headerControlPressedIncreaseContrast: CGFloat = 0.18
+        /// How far the dark at-rest header-control glyph's `secondaryLabelColor`,
+        /// composited over the card's live paper, blends back toward that
+        /// paper. 0.30 removes about 30 % of the glyph's step above the paper;
+        /// light and Increase Contrast keep the full `secondaryLabelColor`.
+        public static let headerControlRestBlend: CGFloat = 0.30
     }
 
     /// Settings sidebar tints. They are the only decorative chrome colour and
@@ -378,34 +383,97 @@ public enum DesignTokens {
     // MARK: Lines and alpha
 
     public enum Line {
-        /// The 0.5 pt hairline a comfortable pane card draws: the quiet dark
-        /// glass edge in Glass and the `separatorColor` edge in Paper. At 2×
-        /// it is one device pixel. The Settings mini-window previews and tile
-        /// art use the same width.
+        /// The 0.5 pt hairline a comfortable pane card draws in dark for both
+        /// Glass and Paper, and in Paper in light. At 2× it is one device
+        /// pixel. The Settings mini-window previews and tile art use the same
+        /// width.
         public static let paneEdge: CGFloat = 0.5
-        /// The Glass card's dark outer line: 1 pt, two device pixels at 2×,
-        /// so the border still reads as a fine line against the deeper paper.
+        /// How far the dark shared pane border blends `separatorColor` toward
+        /// the pane paper, lowering its step above the paper by about 30 %
+        /// from the old full-strength separator while keeping it above the
+        /// paper and the gap. Light keeps `separatorColor`.
+        public static let paneEdgeDarkBlend: CGFloat = 0.40
+        /// The shared comfortable card border: `separatorColor` in light and,
+        /// in dark, `separatorColor` composited over `Surface.pane` and then
+        /// blended toward that paper by `paneEdgeDarkBlend`. Both Glass and
+        /// Paper draw it in dark.
+        public static var paneEdgeColor: NSColor {
+            NSColor(name: nil) { appearance in
+                var result = NSColor.separatorColor
+                appearance.performAsCurrentDrawingAppearance {
+                    let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    guard dark else {
+                        result = NSColor.separatorColor
+                        return
+                    }
+                    let paper = NSColor(cgColor: Surface.pane.cgColor)?.usingColorSpace(.sRGB)
+                        ?? Surface.pane
+                    let separator = composited(NSColor.separatorColor, over: paper)
+                    result = blended(separator, toward: paper, fraction: paneEdgeDarkBlend)
+                }
+                return result
+            }
+        }
+
+        /// The opaque sRGB result of drawing `color` over `paper`. The system
+        /// separator and label colours carry alpha; compositing first keeps
+        /// the blend below from moving their alpha as well as their tone.
+        private static func composited(_ color: NSColor, over paper: NSColor) -> NSColor {
+            let c = color.usingColorSpace(.sRGB) ?? color
+            let p = paper.usingColorSpace(.sRGB) ?? paper
+            let alpha = min(max(c.alphaComponent, 0), 1)
+            return NSColor(
+                srgbRed: c.redComponent * alpha + p.redComponent * (1 - alpha),
+                green: c.greenComponent * alpha + p.greenComponent * (1 - alpha),
+                blue: c.blueComponent * alpha + p.blueComponent * (1 - alpha),
+                alpha: 1
+            )
+        }
+
+        /// Interpolates two opaque sRGB colours by hand, matching the tone
+        /// scale's measured step.
+        private static func blended(
+            _ color: NSColor,
+            toward paper: NSColor,
+            fraction: CGFloat
+        ) -> NSColor {
+            let c = color.usingColorSpace(.sRGB) ?? color
+            let p = paper.usingColorSpace(.sRGB) ?? paper
+            let f = min(max(fraction, 0), 1)
+            return NSColor(
+                srgbRed: c.redComponent * (1 - f) + p.redComponent * f,
+                green: c.greenComponent * (1 - f) + p.greenComponent * f,
+                blue: c.blueComponent * (1 - f) + p.blueComponent * f,
+                alpha: 1
+            )
+        }
+        /// The Glass card's quiet light outer line: 1 pt, two device pixels at
+        /// 2×. Dark Glass draws the shared `paneEdge` hairline instead, and
         /// Paper, compact cards and Increase Contrast keep `paneEdge`.
         public static let paneEdgeGlassWidth: CGFloat = 1
-        /// How far the Glass card's dark outer line blends the window base
-        /// tone toward black in dark and light. The dark line lands 14–18
-        /// levels below the gap on the owner's profile; the light border stays
-        /// a quiet grey a few levels below the gap. Both are derived from
+        /// How far the light Glass outer line blends the window base tone
+        /// toward black. The light border stays a quiet grey a few levels
+        /// below the gap; dark Glass uses `paneEdgeColor`. Derived from
         /// `Surface.window`, never fixed.
-        public static let paneEdgeGlassDarkBlend: CGFloat = 0.45
         public static let paneEdgeGlassLightBlend: CGFloat = 0.04
-        /// The Glass card's quiet border: the opaque `Surface.window` tone
-        /// blended toward black for the appearance.
+        /// The light Glass card's quiet border: the opaque `Surface.window`
+        /// tone blended toward black. In dark it is the shared `paneEdgeColor`.
         public static var paneEdgeGlassColor: NSColor {
             NSColor(name: nil) { appearance in
                 var result = NSColor.separatorColor
                 appearance.performAsCurrentDrawingAppearance {
                     let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    guard !dark else {
+                        result = NSColor(cgColor: paneEdgeColor.cgColor)?
+                            .usingColorSpace(.sRGB) ?? paneEdgeColor
+                        return
+                    }
                     let base = NSColor(cgColor: Surface.window.cgColor)?.usingColorSpace(.sRGB)
                         ?? Surface.window
-                    let blend = dark ? paneEdgeGlassDarkBlend : paneEdgeGlassLightBlend
-                    result = base.withAlphaComponent(1).blended(withFraction: blend, of: .black)
-                        ?? base.withAlphaComponent(1)
+                    result = base.withAlphaComponent(1).blended(
+                        withFraction: paneEdgeGlassLightBlend,
+                        of: .black
+                    ) ?? base.withAlphaComponent(1)
                 }
                 return result
             }
@@ -1461,11 +1529,11 @@ public enum DesignTokens {
 
     // MARK: Helpers
 
-    /// One plain hairline around a comfortable pane card: the quiet dark
-    /// `paneEdgeGlassColor` in Glass and `separatorColor` in Paper, wider and
-    /// stronger with Increase Contrast. Pass `showsEdge` false in compact
-    /// spacing, where the split view draws the one divider between flush
-    /// panes.
+    /// One plain hairline around a comfortable pane card: `paneEdgeColor` in
+    /// dark for both styles and in Paper in light, and the quiet light
+    /// `paneEdgeGlassColor` in light Glass, wider and stronger with Increase
+    /// Contrast. Pass `showsEdge` false in compact spacing, where the split
+    /// view draws the one divider between flush panes.
     @MainActor
     public static func applyPaneEdge(
         to view: NSView,
@@ -1485,7 +1553,7 @@ public enum DesignTokens {
     private static var edgeStyle: WorkspacePaneEdgeStyle {
         WorkspacePaneEdgeStyle(
             width: Line.paneEdge,
-            color: .separatorColor,
+            color: Line.paneEdgeColor,
             glassColor: Line.paneEdgeGlassColor,
             glassWidth: Line.paneEdgeGlassWidth,
             increaseContrastWidth: Line.paneEdgeIncreaseContrast,

@@ -302,8 +302,10 @@ enum LiveGlassChecks {
         let paper: Double
         /// Device pixels of the dark outer line, measured from the card edge.
         let lineWidth: Int
-        /// Levels the dark line sits below the gap.
+        /// Levels the line sits below the gap in light.
         let lineDrop: Double
+        /// Levels the line sits above the gap in dark.
+        let lineLift: Double
         /// Levels the inner rim rises above the paper.
         let rimLift: Double
         /// Pixels from the edge to the rim's peak.
@@ -341,6 +343,7 @@ enum LiveGlassChecks {
         let cornerDistances: [Int]
         let cornerWorst: RGB?
         let controlsPeak: Double
+        let controlsTintMatchesExpected: Bool
         let leakPaneMin: Int
         let leakPaneMax: Int
         let leakGapMin: Int
@@ -618,6 +621,20 @@ enum LiveGlassChecks {
                 }
             }
 
+            let controlsTintMatchesExpected = cardC.headerControlButtons.allSatisfy { button in
+                guard let tint = button.contentTintColor else { return false }
+                let expected = DesignRenderChecks.expectedRestControlTint(
+                    card: cardC,
+                    button: button,
+                    increaseContrast: false
+                )
+                return DesignRenderChecks.colorsMatch(
+                    tint,
+                    expected,
+                    in: button.effectiveAppearance
+                )
+            }
+
             // Capture the same points over pure black, pure white and a busy
             // pattern behind this window. The panes and the gap must shift
             // 3–6 levels between black and white: a faint hint of the desktop,
@@ -790,8 +807,8 @@ enum LiveGlassChecks {
 
             func edgeText(_ edge: EdgeStats) -> String {
                 String(
-                    format: "%@ gap %.1f paper %.1f line %d px drop %.1f rim +%.1f at %d px deviation %d px falloff %d px %@",
-                    edge.label, edge.gap, edge.paper, edge.lineWidth, edge.lineDrop,
+                    format: "%@ gap %.1f paper %.1f line %d px drop %.1f lift %.1f rim +%.1f at %d px deviation %d px falloff %d px %@",
+                    edge.label, edge.gap, edge.paper, edge.lineWidth, edge.lineDrop, edge.lineLift,
                     edge.rimLift, edge.rimOffset, edge.deviationWidth, edge.falloffWidth,
                     "\(edge.profile)"
                 )
@@ -905,6 +922,7 @@ enum LiveGlassChecks {
                 cornerDistances: cornerDistances,
                 cornerWorst: worst,
                 controlsPeak: controlsPeak,
+                controlsTintMatchesExpected: controlsTintMatchesExpected,
                 leakPaneMin: leakPaneMin,
                 leakPaneMax: leakPaneMax,
                 leakGapMin: leakGapMin,
@@ -1020,6 +1038,17 @@ enum LiveGlassChecks {
                     name, abs(key - nonKey)
                 )
             )
+        }
+        if m.key.bands.borders.count == m.nonKey.bands.borders.count {
+            for (key, nonKey) in zip(m.key.bands.borders, m.nonKey.bands.borders)
+            where abs(key.border - nonKey.border) > 2 {
+                problems.append(
+                    String(
+                        format: "%@ border differs by %.1f levels between key and non-key, want at most 2",
+                        key.name, abs(key.border - nonKey.border)
+                    )
+                )
+            }
         }
         return problems
     }
@@ -1206,11 +1235,11 @@ enum LiveGlassChecks {
         label: String,
         scale: CGFloat
     ) -> EdgeStats {
-        let darker = min(paper, gap) - 3
         var lineWidth = 0
-        while lineWidth < values.count, values[lineWidth] < darker { lineWidth += 1 }
+        while lineWidth < values.count, abs(values[lineWidth] - paper) > 3 { lineWidth += 1 }
         let linePixels = lineWidth > 0 ? Array(values.prefix(lineWidth)) : Array(values.prefix(1))
         let lineDrop = gap - (linePixels.min() ?? gap)
+        let lineLift = (linePixels.max() ?? gap) - gap
         let after = max(lineWidth, 1)
         let searchEnd = min(values.count, after + max(Int((2 * scale).rounded()), 1))
         var rimLift = 0.0
@@ -1236,6 +1265,7 @@ enum LiveGlassChecks {
             paper: paper,
             lineWidth: lineWidth,
             lineDrop: lineDrop,
+            lineLift: lineLift,
             rimLift: rimLift,
             rimOffset: rimOffset,
             deviationWidth: deviation,
@@ -1318,22 +1348,76 @@ enum LiveGlassChecks {
         let allEdges = sides + stacked
         if appearance == .dark {
             for edge in allEdges {
-                if edge.lineWidth != 2 {
+                if edge.lineWidth != 1 {
                     problems.append(
-                        "\(label): \(edge.label) dark outer line is \(edge.lineWidth) px, want 2 px"
+                        "\(label): \(edge.label) dark border is \(edge.lineWidth) px, want 1 px"
                     )
                 }
-                if !(9.0...15.0).contains(edge.lineDrop) {
+                if !(8.0...18.0).contains(edge.lineLift) {
                     problems.append(
-                        String(format: "%@: %@ dark outer line is %.1f levels below the gap, want 9–15", label, edge.label, edge.lineDrop)
+                        String(format: "%@: %@ dark border is %.1f levels above the gap, want 8–18", label, edge.label, edge.lineLift)
                     )
                 }
-                // The dark outer line is the card's only edge layer: the paper
+                let line = edge.gap + edge.lineLift
+                let step = line - edge.paper
+                if step < 6 {
+                    problems.append(
+                        String(format: "%@: %@ dark border is %.1f levels above the paper, want at least 6", label, edge.label, step)
+                    )
+                }
+                if !(11.0...18.0).contains(step) {
+                    problems.append(
+                        String(format: "%@: %@ dark border step above the paper is %.1f, want the dimmer 11–18 band", label, edge.label, step)
+                    )
+                }
+                // The dark border is the card's only edge layer: the paper
                 // stays flat after it, with no hand-drawn glow or second line.
                 if edge.falloffWidth > 2 {
                     problems.append(
-                        "\(label): \(edge.label) shows \(edge.falloffWidth) px of falloff after the outer line, want the paper flat"
+                        "\(label): \(edge.label) shows \(edge.falloffWidth) px of falloff after the border, want the paper flat"
                     )
+                }
+            }
+            func checkBorders(
+                _ borders: [(name: String, gap: Double, border: Double, paper: Double)],
+                style: String
+            ) -> [String] {
+                var out: [String] = []
+                for entry in borders {
+                    let lift = entry.border - entry.gap
+                    let step = entry.border - entry.paper
+                    if lift < 6 {
+                        out.append(String(
+                            format: "%@: %@ %@ border %.0f is %.1f above the gap %.0f, want at least 6",
+                            label, style, entry.name, entry.border, lift, entry.gap
+                        ))
+                    }
+                    if step < 6 {
+                        out.append(String(
+                            format: "%@: %@ %@ border %.0f is %.1f above the paper %.0f, want at least 6",
+                            label, style, entry.name, entry.border, step, entry.paper
+                        ))
+                    }
+                    if !(11.0...18.0).contains(step) {
+                        out.append(String(
+                            format: "%@: %@ %@ border step above paper %.1f, want the dimmer 11–18 band",
+                            label, style, entry.name, step
+                        ))
+                    }
+                }
+                return out
+            }
+            problems.append(contentsOf: checkBorders(m.bands.borders, style: "Glass"))
+            if let paper = m.paperBands {
+                problems.append(contentsOf: checkBorders(paper.borders, style: "Paper"))
+                if paper.borders.count == m.bands.borders.count {
+                    for (glass, paperEntry) in zip(m.bands.borders, paper.borders)
+                    where abs(glass.border - paperEntry.border) > 1 {
+                        problems.append(String(
+                            format: "%@: %@ Glass border %.0f and Paper border %.0f differ, want within 1",
+                            label, glass.name, glass.border, paperEntry.border
+                        ))
+                    }
                 }
             }
         } else {
@@ -1379,10 +1463,35 @@ enum LiveGlassChecks {
                     String(format: "%@: window edge is %.1f, want within 3 levels of the unfocused paper %.1f", label, m.windowEdge.rounded(), unfocused)
                 )
             }
-            if !(140.0...160.0).contains(m.controlsPeak) {
-                problems.append(String(format: "%@: header control glyphs peak at %.1f, want 140–160", label, m.controlsPeak))
+            let paperTone = RGB(
+                Int(focused.rounded()),
+                Int(focused.rounded()),
+                Int(focused.rounded())
+            )
+            let secondary = DesignRenderChecks.compositedLuminance(
+                .secondaryLabelColor,
+                over: paperTone,
+                in: appearance.appearance
+            )
+            let secondaryStep = secondary - focused
+            let restStep = m.controlsPeak - focused
+            let ratio = secondaryStep > 0 ? restStep / secondaryStep : 0
+            if !(0.65...0.75).contains(ratio) {
+                problems.append(String(
+                    format: "%@: header control glyphs are %.1f above paper (%.2f of the secondary step), want 25–35 %% dimmer (0.65–0.75)",
+                    label, restStep, ratio
+                ))
+            }
+            if restStep < 6 {
+                problems.append(String(format: "%@: header control glyphs are %.1f above paper, want at least 6", label, restStep))
+            }
+            if !m.controlsTintMatchesExpected {
+                problems.append("\(label): header controls do not rest in the dimmed dark tint")
             }
         } else {
+            if !m.controlsTintMatchesExpected {
+                problems.append("\(label): light header controls are not in secondaryLabelColor")
+            }
             if focused < 253 || focused < unfocused {
                 problems.append(
                     String(format: "%@: the focused pane is %.1f, want the brightest near 255", label, focused)

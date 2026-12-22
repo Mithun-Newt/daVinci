@@ -140,6 +140,38 @@ enum DesignRenderChecks {
                 )
                 print(highEdge.summary)
             }
+            if appearance == .dark,
+               let paperEdge = restEdges["paper"],
+               let glassEdge = restEdges["glass"] {
+                var shared: [String] = []
+                if abs(paperEdge.edgeLuminance - glassEdge.edgeLuminance) > 1 {
+                    shared.append(String(
+                        format: "Glass border %.1f and Paper border %.1f differ, want within 1",
+                        glassEdge.edgeLuminance, paperEdge.edgeLuminance
+                    ))
+                }
+                for (name, edge) in [("Glass", glassEdge), ("Paper", paperEdge)] {
+                    if edge.edgeLuminance <= edge.paperLuminance {
+                        shared.append(String(
+                            format: "%@ border %.1f is not above the paper %.1f",
+                            name, edge.edgeLuminance, edge.paperLuminance
+                        ))
+                    }
+                    if !(12...19).contains(edge.minimumPaperStep) {
+                        shared.append(String(
+                            format: "%@ border step above the paper is %d, want the dimmer 12–19 band",
+                            name, edge.minimumPaperStep
+                        ))
+                    }
+                }
+                report("pane edges dark Glass and Paper share one dimmer border", shared)
+                print(String(
+                    format: "edges dark shared: Glass %.0f / Paper %.0f, steps paper %d / %d, backdrop %d / %d",
+                    glassEdge.edgeLuminance, paperEdge.edgeLuminance,
+                    glassEdge.minimumPaperStep, paperEdge.minimumPaperStep,
+                    glassEdge.minimumBackdropStep, paperEdge.minimumBackdropStep
+                ))
+            }
             // The same pixel gaps at 1×: a divider snapped only for Retina
             // would pass 2× and still show an uneven point at 1×.
             for panes in [1, 2, 4] {
@@ -176,6 +208,7 @@ enum DesignRenderChecks {
             let focused = renderPane(focused: true, appearance: appearance)
             let unfocused = renderPane(focused: false, appearance: appearance)
             let hovered = renderPane(focused: false, appearance: appearance, hovered: true)
+            let focusedHovered = renderPane(focused: true, appearance: appearance, hovered: true)
             let pressed = renderPane(focused: true, appearance: appearance, pressed: true)
             let progress = renderPane(
                 focused: true,
@@ -263,6 +296,14 @@ enum DesignRenderChecks {
                     )
                 )
             }
+            report(
+                "pane \(appearance.name) header controls rest in the expected tint",
+                headerGlyphProblems(
+                    focused: focused,
+                    hovered: focusedHovered,
+                    appearance: appearance
+                )
+            )
             save(progress.shot, "pane-progress-\(appearance.name)", in: out)
             report(
                 "pane progress \(appearance.name) header matches the spec",
@@ -389,6 +430,15 @@ enum DesignRenderChecks {
                     highContrast.shot,
                     card: highContrast.card,
                     expectsEdge: true,
+                    increaseContrast: true
+                )
+            )
+            report(
+                "pane \(appearance.name) increase contrast keeps full-strength header controls",
+                headerProblems(
+                    highContrast.card,
+                    active: true,
+                    controlsVisible: true,
                     increaseContrast: true
                 )
             )
@@ -1637,12 +1687,22 @@ enum DesignRenderChecks {
                 "the installed pane body \(body.hex) is not lighter than the window base \(windowTone.hex)"
             )
         }
+        if appearance == .dark {
+            for (side, edge) in samples where edge.luminance <= paper.luminance {
+                problems.append("the \(side) edge \(edge.hex) is not above paper \(paper.hex)")
+            }
+        }
         if card.paneSurfaceViewForChecks == nil {
             problems.append("the card installs no pane surface")
         }
         if let layer = card.layer {
-            if abs(layer.borderWidth - DesignTokens.Line.paneEdgeGlassWidth) > 0.01 {
-                problems.append("the edge is \(layer.borderWidth) pt, want \(DesignTokens.Line.paneEdgeGlassWidth)")
+            let expectedWidth = expectedPaneEdgeWidth(
+                material: .glass,
+                appearance: appearance,
+                increaseContrast: false
+            )
+            if abs(layer.borderWidth - expectedWidth) > 0.01 {
+                problems.append("the edge is \(layer.borderWidth) pt, want \(expectedWidth)")
             }
             if layer.cornerCurve != .continuous {
                 problems.append("the edge corner is not continuous")
@@ -1664,6 +1724,8 @@ enum DesignRenderChecks {
         var minimumPaperStep = Int.max
         var minimumBackdropStep = Int.max
         var maximumWidth = 0
+        var edgeLuminance: Double = 0
+        var paperLuminance: Double = 0
     }
 
     /// Every comfortable pane card below macOS 26 and in Paper draws one
@@ -1680,13 +1742,16 @@ enum DesignRenderChecks {
         material: Workspace.PaneMaterial,
         increaseContrast: Bool
     ) -> PaneEdgeMeasurement {
-        let minimumStep = material == .glass ? 3 : 6
+        let minimumStep = 6
         let minimumBackdropStep = 6
         let materialName = material == .paper ? "paper" : "glass"
-        let expectedEdgeColour: NSColor = increaseContrast
-            ? DesignTokens.Line.paneEdgeIncreaseContrastColor
-            : (material == .glass ? DesignTokens.Line.paneEdgeGlassColor : .separatorColor)
+        let expectedEdgeColour = expectedPaneEdgeColour(
+            material: material,
+            appearance: appearance,
+            increaseContrast: increaseContrast
+        )
         var result = PaneEdgeMeasurement()
+        var capturedTones = false
         let cards = workspace.panePlacements().compactMap {
             placement -> (WorkspaceID, WorkspacePaneCardView, NSRect)? in
             guard let card = workspace.paneCard(placement.pane) else { return nil }
@@ -1697,9 +1762,11 @@ enum DesignRenderChecks {
             return result
         }
         let backdrop = shot[1, 1]
-        let expectedBorder = increaseContrast
-            ? DesignTokens.Line.paneEdgeIncreaseContrast
-            : (material == .glass ? DesignTokens.Line.paneEdgeGlassWidth : DesignTokens.Line.paneEdge)
+        let expectedBorder = expectedPaneEdgeWidth(
+            material: material,
+            appearance: appearance,
+            increaseContrast: increaseContrast
+        )
         let currentScale = scale
         func firstPixel(_ value: CGFloat, limit: Int) -> Int {
             min(max(Int((value * currentScale).rounded(.down)), 0), limit - 1)
@@ -1758,6 +1825,23 @@ enum DesignRenderChecks {
                 let backdropStep = edge.distance(to: backdrop)
                 result.minimumPaperStep = min(result.minimumPaperStep, paperStep)
                 result.minimumBackdropStep = min(result.minimumBackdropStep, backdropStep)
+                if !capturedTones {
+                    capturedTones = true
+                    result.edgeLuminance = edge.luminance
+                    result.paperLuminance = paper.luminance
+                }
+                if appearance == .dark {
+                    if edge.luminance <= paper.luminance {
+                        result.problems.append(
+                            "card \(label) \(side) edge \(edge.hex) is not above paper \(paper.hex)"
+                        )
+                    }
+                    if edge.luminance <= backdrop.luminance {
+                        result.problems.append(
+                            "card \(label) \(side) edge \(edge.hex) is not above the backdrop \(backdrop.hex)"
+                        )
+                    }
+                }
                 if paperStep < minimumStep {
                     result.problems.append(
                         "card \(label) \(side) edge \(edge.hex) is \(paperStep) from paper \(paper.hex)"
@@ -1902,14 +1986,24 @@ enum DesignRenderChecks {
         } else {
             problems.append("a comfortable glass card is not an NSVisualEffectView material")
         }
-        if abs(edgeWidth(glassCard) - DesignTokens.Line.paneEdgeGlassWidth) > 0.01 {
+        let glassWidth = expectedPaneEdgeWidth(
+            material: .glass,
+            appearance: appearance,
+            increaseContrast: false
+        )
+        if abs(edgeWidth(glassCard) - glassWidth) > 0.01 {
             problems.append(
-                "the glass card edge is \(edgeWidth(glassCard)) pt, want \(DesignTokens.Line.paneEdgeGlassWidth)"
+                "the glass card edge is \(edgeWidth(glassCard)) pt, want \(glassWidth)"
             )
         }
         if let colour = edgeColour(glassCard) {
-            if !colorsMatch(colour, DesignTokens.Line.paneEdgeGlassColor, in: appearance.appearance) {
-                problems.append("the glass card edge is not the quiet glass edge token")
+            let expected = expectedPaneEdgeColour(
+                material: .glass,
+                appearance: appearance,
+                increaseContrast: false
+            )
+            if !colorsMatch(colour, expected, in: appearance.appearance) {
+                problems.append("the glass card edge is not the glass edge token")
             }
         } else {
             problems.append("the glass card has no edge colour")
@@ -1957,9 +2051,15 @@ enum DesignRenderChecks {
         if abs(glassCard.paperAlpha - DesignTokens.Surface.paneGlassTint) > 0.01 {
             problems.append("the unfocused glass paper alpha is \(glassCard.paperAlpha)")
         }
-        if let colour = edgeColour(glassCard),
-           !colorsMatch(colour, DesignTokens.Line.paneEdgeGlassColor, in: appearance.appearance) {
-            problems.append("the unfocused glass edge is not the quiet glass edge token")
+        if let colour = edgeColour(glassCard) {
+            let expected = expectedPaneEdgeColour(
+                material: .glass,
+                appearance: appearance,
+                increaseContrast: false
+            )
+            if !colorsMatch(colour, expected, in: appearance.appearance) {
+                problems.append("the unfocused glass edge is not the glass edge token")
+            }
         }
 
         var compactStyle = WorkspacePaneCardStyle.standard
@@ -1985,14 +2085,24 @@ enum DesignRenderChecks {
         if paper.paneSurfaceViewForChecks != nil {
             problems.append("a Paper card installs a material")
         }
-        if abs(edgeWidth(paper) - DesignTokens.Line.paneEdge) > 0.01 {
+        let paperWidth = expectedPaneEdgeWidth(
+            material: .paper,
+            appearance: appearance,
+            increaseContrast: false
+        )
+        if abs(edgeWidth(paper) - paperWidth) > 0.01 {
             problems.append(
-                "the Paper card edge is \(edgeWidth(paper)) pt, want \(DesignTokens.Line.paneEdge)"
+                "the Paper card edge is \(edgeWidth(paper)) pt, want \(paperWidth)"
             )
         }
         if let colour = edgeColour(paper) {
-            if !colorsMatch(colour, .separatorColor, in: appearance.appearance) {
-                problems.append("the Paper hairline is not separatorColor")
+            let expected = expectedPaneEdgeColour(
+                material: .paper,
+                appearance: appearance,
+                increaseContrast: false
+            )
+            if !colorsMatch(colour, expected, in: appearance.appearance) {
+                problems.append("the Paper hairline is not the shared edge token")
             }
         } else {
             problems.append("the Paper card has no hairline colour")
@@ -2808,7 +2918,8 @@ enum DesignRenderChecks {
         active: Bool,
         controlsVisible: Bool,
         hovered: Bool = false,
-        pressed: Bool = false
+        pressed: Bool = false,
+        increaseContrast: Bool = false
     ) -> [String] {
         var problems: [String] = []
         if abs(card.headerFrameHeight - DesignTokens.Height.paneHeader) > 1 {
@@ -2868,12 +2979,24 @@ enum DesignRenderChecks {
         }
         for (index, button) in buttons.enumerated() {
             let lifted = hovered || (pressed && index == 0)
-            let expected = lifted ? DesignTokens.Text.primary : DesignTokens.Text.secondary
-            if button.contentTintColor != expected {
+            let expected: NSColor
+            if lifted {
+                expected = DesignTokens.Text.primary
+            } else {
+                expected = expectedRestControlTint(
+                    card: card,
+                    button: button,
+                    increaseContrast: increaseContrast
+                )
+            }
+            if let tint = button.contentTintColor,
+               colorsMatch(tint, expected, in: button.effectiveAppearance) {
+                // matches
+            } else {
                 problems.append(
                     lifted
                         ? "a lifted control is not in the primary text colour"
-                        : "a control does not rest in the secondary text colour"
+                        : "a resting control is not in the expected rest tint"
                 )
             }
             let fraction: CGFloat?
@@ -3856,6 +3979,192 @@ enum DesignRenderChecks {
             && abs(left.alphaComponent - right.alphaComponent) < 0.01
     }
 
+    static func isDarkAppearance(_ appearance: NSAppearance) -> Bool {
+        var dark = false
+        appearance.performAsCurrentDrawingAppearance {
+            dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
+        return dark
+    }
+
+    /// The border colour a comfortable card draws: the shared dimmer dark
+    /// edge, the quiet light Glass line in light Glass, `separatorColor` in
+    /// light Paper, and the stronger Increase Contrast blend.
+    static func expectedPaneEdgeColour(
+        material: Workspace.PaneMaterial,
+        appearance: Appearance,
+        increaseContrast: Bool
+    ) -> NSColor {
+        if increaseContrast { return DesignTokens.Line.paneEdgeIncreaseContrastColor }
+        if material == .glass, appearance == .light { return DesignTokens.Line.paneEdgeGlassColor }
+        return DesignTokens.Line.paneEdgeColor
+    }
+
+    static func expectedPaneEdgeWidth(
+        material: Workspace.PaneMaterial,
+        appearance: Appearance,
+        increaseContrast: Bool
+    ) -> CGFloat {
+        if increaseContrast { return DesignTokens.Line.paneEdgeIncreaseContrast }
+        if material == .glass, appearance == .light { return DesignTokens.Line.paneEdgeGlassWidth }
+        return DesignTokens.Line.paneEdge
+    }
+
+    /// The expected at-rest header-control tint: `secondaryLabelColor` in
+    /// light and with Increase Contrast; in dark the composited secondary
+    /// label blended toward the card's live paper by the token fraction.
+    static func expectedRestControlTint(
+        card: WorkspacePaneCardView,
+        button: NSView,
+        increaseContrast: Bool
+    ) -> NSColor {
+        var result = NSColor.secondaryLabelColor
+        button.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            guard dark, !increaseContrast else {
+                result = .secondaryLabelColor
+                return
+            }
+            let paper = card.paperColor.usingColorSpace(.sRGB) ?? card.paperColor
+            let secondary = NSColor.secondaryLabelColor.usingColorSpace(.sRGB)
+                ?? NSColor.secondaryLabelColor
+            let alpha = secondary.alphaComponent
+            let composited = NSColor(
+                srgbRed: secondary.redComponent * alpha + paper.redComponent * (1 - alpha),
+                green: secondary.greenComponent * alpha + paper.greenComponent * (1 - alpha),
+                blue: secondary.blueComponent * alpha + paper.blueComponent * (1 - alpha),
+                alpha: 1
+            )
+            let fraction = min(max(DesignTokens.Fill.headerControlRestBlend, 0), 1)
+            result = NSColor(
+                srgbRed: composited.redComponent * (1 - fraction) + paper.redComponent * fraction,
+                green: composited.greenComponent * (1 - fraction) + paper.greenComponent * fraction,
+                blue: composited.blueComponent * (1 - fraction) + paper.blueComponent * fraction,
+                alpha: 1
+            )
+        }
+        return result
+    }
+
+    /// The composited luminance of `color` over `paper`, both resolved in the
+    /// card's appearance.
+    static func compositedLuminance(
+        _ color: NSColor,
+        over paper: RGB,
+        in appearance: NSAppearance
+    ) -> Double {
+        var result = paper.luminance
+        appearance.performAsCurrentDrawingAppearance {
+            let c = color.usingColorSpace(.sRGB) ?? color
+            let alpha = c.alphaComponent
+            let red = (c.redComponent * alpha + Double(paper.r) / 255 * (1 - alpha)) * 255
+            let green = (c.greenComponent * alpha + Double(paper.g) / 255 * (1 - alpha)) * 255
+            let blue = (c.blueComponent * alpha + Double(paper.b) / 255 * (1 - alpha)) * 255
+            result = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        }
+        return result
+    }
+
+    static func fillColor(_ render: PaneRender) -> RGB {
+        let point = NSPoint(x: render.card.bounds.midX, y: render.card.bounds.maxY - 6)
+        return render.shot[Int(point.x * scale), Int(point.y * scale)]
+    }
+
+    static func controlGlyphPeak(
+        shot: Shot,
+        card: WorkspacePaneCardView,
+        scale renderScale: CGFloat
+    ) -> Double {
+        var peak = 0.0
+        for frame in card.headerControlFrames {
+            let minX = max(0, Int((frame.minX * renderScale).rounded(.down)))
+            let maxX = min(shot.width - 1, Int((frame.maxX * renderScale).rounded(.up)))
+            let minY = max(0, Int((frame.minY * renderScale).rounded(.down)))
+            let maxY = min(shot.height - 1, Int((frame.maxY * renderScale).rounded(.up)))
+            guard minX <= maxX, minY <= maxY else { continue }
+            for y in minY...maxY {
+                for x in minX...maxX {
+                    peak = max(peak, shot[x, y].luminance)
+                }
+            }
+        }
+        return peak
+    }
+
+    static func controlGlyphFloor(
+        shot: Shot,
+        card: WorkspacePaneCardView,
+        scale renderScale: CGFloat
+    ) -> Double {
+        var floor = 255.0
+        for frame in card.headerControlFrames {
+            let minX = max(0, Int((frame.minX * renderScale).rounded(.down)))
+            let maxX = min(shot.width - 1, Int((frame.maxX * renderScale).rounded(.up)))
+            let minY = max(0, Int((frame.minY * renderScale).rounded(.down)))
+            let maxY = min(shot.height - 1, Int((frame.maxY * renderScale).rounded(.up)))
+            guard minX <= maxX, minY <= maxY else { continue }
+            for y in minY...maxY {
+                for x in minX...maxX {
+                    floor = min(floor, shot[x, y].luminance)
+                }
+            }
+        }
+        return floor
+    }
+
+    /// Header controls dim at rest in dark only: their luminance sits 25–35 %
+    /// below the old `secondaryLabelColor` step above the paper, hover stays
+    /// `labelColor`, and light keeps `secondaryLabelColor`.
+    static func headerGlyphProblems(
+        focused: PaneRender,
+        hovered: PaneRender,
+        appearance: Appearance
+    ) -> [String] {
+        var problems: [String] = []
+        let paper = fillColor(focused)
+        let paperLum = paper.luminance
+        let peak = controlGlyphPeak(shot: focused.shot, card: focused.card, scale: scale)
+        let secondary = compositedLuminance(
+            .secondaryLabelColor,
+            over: paper,
+            in: appearance.appearance
+        )
+        let secondaryStep = secondary - paperLum
+        if appearance == .dark {
+            let step = peak - paperLum
+            let ratio = secondaryStep > 0 ? step / secondaryStep : 0
+            if !(0.65...0.75).contains(ratio) {
+                problems.append(String(
+                    format: "dark rest glyphs are %.1f above paper (%.1f of the secondary step), want 25–35 %% dimmer (0.65–0.75)",
+                    step, ratio
+                ))
+            }
+            if step < 6 {
+                problems.append(String(format: "dark rest glyphs are %.1f above paper, want at least 6", step))
+            }
+            let hoverPaper = fillColor(hovered)
+            let hoverPeak = controlGlyphPeak(shot: hovered.shot, card: hovered.card, scale: scale)
+            let label = compositedLuminance(.labelColor, over: hoverPaper, in: appearance.appearance)
+            // Glyph antialiasing peaks a few levels below the tint on older
+            // systems; the exact tint is checked by `headerProblems`.
+            if abs(hoverPeak - label) > 15 {
+                problems.append(String(
+                    format: "hovered glyph peak %.1f, want labelColor %.1f",
+                    hoverPeak, label
+                ))
+            }
+        } else {
+            let floor = controlGlyphFloor(shot: focused.shot, card: focused.card, scale: scale)
+            if abs(floor - secondary) > 15 {
+                problems.append(String(
+                    format: "light rest glyph floor %.1f, want secondaryLabelColor %.1f",
+                    floor, secondary
+                ))
+            }
+        }
+        return problems
+    }
+
     /// One uniform plain hairline edge on all four sides: the `separatorColor`
     /// hairline at rest and the wider stronger one with Increase Contrast.
     static func edgeProblems(
@@ -3866,11 +4175,15 @@ enum DesignRenderChecks {
     ) -> [String] {
         guard expectsEdge else { return [] }
         var problems: [String] = []
-        let expectedWidth = increaseContrast
-            ? DesignTokens.Line.paneEdgeIncreaseContrast
-            : (card.effectivePaneMaterial == .glass
-                ? DesignTokens.Line.paneEdgeGlassWidth
-                : DesignTokens.Line.paneEdge)
+        let dark = isDarkAppearance(card.effectiveAppearance)
+        let expectedWidth: CGFloat
+        if increaseContrast {
+            expectedWidth = DesignTokens.Line.paneEdgeIncreaseContrast
+        } else if card.effectivePaneMaterial == .glass, !dark {
+            expectedWidth = DesignTokens.Line.paneEdgeGlassWidth
+        } else {
+            expectedWidth = DesignTokens.Line.paneEdge
+        }
         if let layer = card.layer {
             if abs(layer.borderWidth - expectedWidth) > 0.01 {
                 problems.append("pane edge is \(layer.borderWidth) pt, want \(expectedWidth)")
@@ -3905,6 +4218,11 @@ enum DesignRenderChecks {
         let fill = shot[shot.width / 2, shot.height - Int(4 * scale)]
         if want.distance(to: fill) <= 2 {
             problems.append("no hairline: edge \(want.hex) matches the fill \(fill.hex)")
+        }
+        if dark, want.luminance <= fill.luminance {
+            problems.append("dark edge \(want.hex) is not above the paper \(fill.hex)")
+        } else if !dark, want.luminance >= fill.luminance {
+            problems.append("light edge \(want.hex) is not below the paper \(fill.hex)")
         }
         return problems
     }

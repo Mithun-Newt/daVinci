@@ -2624,6 +2624,59 @@ the agent-native push:
   the focused window's Accessibility frame read on a timer only while any
   mark exists.
 
+## D100 — One pane border, dimmer; dimmer header icons
+
+**Accepted.** The owner asked for Glass to draw the same border as Paper, both
+a little dimmer, and the pane header control icons dimmer in dark for both
+materials (#718).
+
+- **One border.** In dark Glass no longer draws its own dark 1 pt line. Both
+  Glass and Paper draw `Line.paneEdge` (0.5 pt, one device pixel at 2×) in
+  `Line.paneEdgeColor`: `separatorColor` composited over `Surface.pane` and
+  blended toward that paper by `Line.paneEdgeDarkBlend` (0.40). The old
+  `paneEdgeGlassDarkBlend` (0.45) and the dark glass line are gone. Light is
+  unchanged: Paper keeps `separatorColor` at 0.5 pt and Glass keeps
+  `Line.paneEdgeGlassColor` (the window tone blended 4 % toward black) at
+  `Line.paneEdgeGlassWidth` (1 pt). Increase Contrast keeps its 1 pt
+  `paneEdgeIncreaseContrastColor` line and forces Paper.
+- **Measured.** Today's Paper border at `41f6c22` measured `#272727` (39) at
+  2× against the focused paper `#101010` (16), a 23-level step. The shared
+  border measures `#202020` (32) against the same paper, a 16-level step —
+  about 30 % smaller — and 13 levels above the unfocused rendered paper (19)
+  and 12 above the window base (20), so it stays visible. Glass and Paper
+  measure the same 32 (within 0). In the live window the border measures 32
+  against unfocused 19, focused 17 and gap 20, one device pixel wide, key and
+  non-key identical; the light live line stays 236 against gap 244 and paper
+  250. The six 12 px gap bands, the frosted tones and the leak band are
+  unchanged.
+- **Header icons.** In dark at rest, the pane header controls dim by blending
+  their `secondaryLabelColor`, composited over the card's live paper, toward
+  that paper by `Fill.headerControlRestBlend` (0.30). The live glyph peak drops
+  from 148 to 109 against the focused paper 17 — 30 % of the step above the
+  paper removed. Hover and press keep `labelColor`, disabled Close keeps
+  `quaternaryLabelColor`, and light and Increase Contrast keep
+  `secondaryLabelColor`. The browser mark and title text are unchanged.
+- **Checks.** `DesignRenderChecks` measures both styles at 1× and 2×: the dark
+  border is above the paper and gap, sits in the 12–19 dimmer band, and Glass
+  and Paper match within 1; light keeps its old Glass and Paper lines; header
+  controls sit in the 25–35 % band in dark, hover equals `labelColor`, and
+  light keeps `secondaryLabelColor`. `LiveGlassChecks` checks the dark border
+  is 1 px, 8–18 above the gap and 11–18 above the paper in Glass and Paper
+  within 1, key and non-key within 2, and the dark glyph step is 25–35 % below
+  the secondary step. `WorkspaceTestsMain` and `PaneHeaderChecks` assert the
+  shared dark border, the unchanged light lines, the dimmed dark rest tint,
+  `labelColor` hover and the dimmer disabled Close. All checks pass.
+- **Compact.** Compact spacing keeps its single `separatorColor` divider from
+  `WorkspaceView`; it does not use the pane edge token, so it is unchanged.
+
+**Reason.** A border darker than the paper inverted the card edge; one shared
+system-derived line that sits above the paper in dark and a dimmer dark-only
+glyph step keep the pane readable without adding a hand-drawn layer or a new
+colour.
+
+**Revisit** if the owner wants the dimmer step larger or smaller, or if the
+light Glass line should also follow the shared token.
+
 ## D101 — The daVinci logo is the app icon
 
 **Accepted 2026-12-21.** The owner's logo (`brand/daVinci-logo.svg`) is the app icon everywhere, in release and development bundles. It supersedes [D39](#d39--no-custom-app-icon).
