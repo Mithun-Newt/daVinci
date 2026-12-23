@@ -1,6 +1,6 @@
 .{
     .name = .davinci,
-    .version = "0.0.1",
+    .version = "0.1.0",
     .fingerprint = 0x2976c123ad91b3c7, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
