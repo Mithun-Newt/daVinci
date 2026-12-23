@@ -49,7 +49,7 @@ Browser panes restore their URL; live page state ends with the app. These are de
 | [Compatibility](docs/compatibility.md) | Exercised programs, platforms and every known gap |
 | [Evidence](docs/evidence.md) | What we measured, and what is unproven |
 | [Decisions](docs/decisions.md) | Why the design is this way |
-| [Phases](docs/phases.md) | What to build, in what order, and what is done |
+| [Phases](docs/phases.md) | What is done, and the [open work](docs/phases.md#milestone-g-open-work) to pick up |
 | [Coordination](docs/coordination.md) | Running many contributors or agents at once |
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents: [AGENTS.md](AGENTS.md). Security: [SECURITY.md](SECURITY.md).

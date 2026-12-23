@@ -2715,3 +2715,11 @@ built. If it is added later:
 - **Consequences.** In Daylight 234, 235 and 237 become light greys below the paper and 255 dark text: 255 on 234 reads 9.9:1. In Midnight all 24 entries land within 12.75 levels of the xterm ramp (255 is white at 255 against xterm's 242), so the prompt keeps its dark look. The cube colour 75 on 237 reads 4.0:1 in dark and 1.5:1 in light; 75 is outside the ramp and keeps its fixed cube value.
 - **Daemon replies.** `theme.set` still accepts exactly 16 palette entries, so the daemon's OSC 4 answers for 232–255 stay conventional until the protocol takes the extended palette in its own change.
 - **Revisit when.** `theme.set` carries up to 256 entries, or prompts need a neutral ramp shared across themes.
+
+## D104 — Ask daVinci and whole-Mac control removed for now
+
+**Accepted 2026-12-23.** The maintainer removed Ask daVinci and whole-Mac control from the app: voice and speech engines, the talk key (⌃⌥Space), the Ask panel, Live mode, the brains and `davinci brain`, the companion pointer, answer cards and marks, other-app control, Settings › Ask daVinci, and every `ask.*` key. P20 and P21 are withdrawn.
+- **Why.** In the maintainer's words, a voice assistant inside the terminal is "a fad for now", and the project will "think of something else". Agent control is what developers use: agents running in panes drive daVinci itself.
+- **Kept.** Everything in P19: the app endpoint, the action catalog, settings as data, consent, the CLI, `davinci mcp`, the skill and setup. These are the agent surface.
+- **Consequences.** D89, D92, D96, D97, D98, D99 and the draft D102 describe removed features and stay only as history; D88, D90 and D91 still hold for agent control. A config file that still holds `ask.*` keys loads, and those keys are ignored. Issues about Ask or whole-Mac control are closed as not planned.
+- **Revisit when.** A new proposal, as an issue plus a decision, shows a problem developers hit every week that agent control in panes does not solve.

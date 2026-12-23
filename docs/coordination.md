@@ -4,7 +4,7 @@ Checkboxes in [phases](phases.md) on `main` are done work; open PRs are work in 
 
 ## Start
 
-1. Pick a ready task in [phases](phases.md), or use the tracking issue for approved maintenance outside a phase. An open PR for that task or issue means someone is already working on it.
+1. Pick a ready task in [Milestone G](phases.md#milestone-g-open-work), or use the tracking issue for approved maintenance outside a phase. Each task links its issue. An open PR for that task or issue means someone is already working on it.
 2. Optionally say on the issue that you're on it, then create one branch or worktree. A second contributor may review, test or take a split issue with disjoint paths.
 3. Open a linked draft PR titled as in [CONTRIBUTING](../CONTRIBUTING.md#names), stating base commit, owned paths and expected interface. Update the issue or PR when the work is blocked, handed off, or released for someone else to take.
 

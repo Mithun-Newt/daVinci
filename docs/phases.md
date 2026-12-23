@@ -4,6 +4,17 @@ The build plan for daVinci: what to build, in what order, how, and when it count
 
 > **Your work is always there, and the tool is never in your way.**
 
+## Start here
+
+Milestones A to E shipped as the v0.1.0 developer preview, and agent control (P19) shipped in Milestone F. **New work lives in [Milestone G: Open work](#milestone-g-open-work).** Every task there links an issue with its owned paths and acceptance checks, so you can start from it today.
+
+1. Pick a `[ ]` task in Milestone G whose issue has no open PR. Phases P22 to P25 are open to contributors. P26 and P27 are the maintainer's.
+2. Read `AGENTS.md`, the issue, and the doc for its area. Load the matching skill.
+3. Branch from fresh `main`, open a draft PR that says `Fixes #<issue>` and names the task ID, and keep to the issue's owned paths.
+4. Run `scripts/check` and report what you ran. Flip the task's checkbox in the same PR when its **Done when** passes.
+
+A task marked **contract first** changes `docs/protocol.md` or `include/`. Land that small contract PR before the implementation; see [coordination](coordination.md#shared-contracts). Chrome, views, tokens and `docs/design.md` belong to the maintainer: a contributor PR that touches them is not merged.
+
 ## How to use this file
 
 ### Status is the checkbox
@@ -22,7 +33,7 @@ A merged PR is not proof by itself; the task's **Done when** line is. A PR may f
 1. Update from `main`. Read this file, `AGENTS.md`, and the area doc.
 2. List work in flight: `gh pr list --state open --limit 100 --json number,title,headRefName,isDraft`.
 3. Confirm claims against code: for a checked task, its named paths must exist. Report any mismatch before building on it.
-4. Pick the lowest-numbered ready task in the earliest open milestone, unless told otherwise.
+4. Pick the lowest-numbered ready task in [Milestone G](#milestone-g-open-work), unless told otherwise.
 5. Branch from fresh `main`; named as in [CONTRIBUTING](../CONTRIBUTING.md#names), and open a draft PR early. That is the claim.
 6. Build only that task. Run its checks. Flip its checkbox with the PR number in the same PR. Squash merge after review.
 7. Never reuse a merged branch. A task too large for one review gets split here first (`P5.3a`, `P5.3b`).
@@ -64,7 +75,8 @@ Every feature must pass all five before it gets a task:
 | **C: Daily driver** | A developer uses it all day for two weeks without another terminal app | 8–11 |
 | **D: Complete** | Browser panes, settings, install and update, remote machines | 12–14, 17 |
 | **E: Public** | Hardened, measured, signed, released | 15–16 |
-| **F: Agent-native** | An agent with only `davinci mcp` repeats a recorded human session; a spoken "split this, run the tests on the right and make the font bigger" is done before the person reaches for the mouse; a spoken request completes in another app with the companion showing each step | 19–21 |
+| **F: Agent-native** | An agent in a pane, with only `davinci mcp`, does anything a person can do in daVinci: panes, tabs, windows, settings, machines | 19 |
+| **G: Open work** | Every task links an issue; contributors build P22–P25 in parallel | 22–27 |
 
 Do not start polish for a later milestone while an earlier one is unproven.
 
@@ -76,8 +88,8 @@ P0 ─┬─ P1 PTY ───────┐
                                                             ├─ P10 tabs/splits ─ P12 browser
                                                             └─ P11 shell integration
 P8–P12 ─ P13 settings ─ P14 install/update ─ P17 remote ─ P15 harden ─ P16 release ─ P18 later
-P16 ─ P19 agent control ─┬─ P20 Ask daVinci
-                          └─ P21 your whole Mac
+P16 ─ P19 agent control ─ P23 agent follow-ups
+P16 ─ P22 terminal fidelity, P24 reliability, P25 cleanup (parallel) ─ P27 1.0
 ```
 
 P1–P4 are fully parallel. P8, P9, P10 and P11 are parallel after P7.
@@ -478,40 +490,97 @@ Part of the first public release; built in Milestone D despite its number. Desig
 
 # Milestone F: Agent-native
 
-Design: [agents](agents.md). Plan: [the agent-native push](agent-native-push.md), which ships this milestone as a **preview** in one push of at most six hours ([D88](decisions.md)). Each task's full specification, owned paths and interfaces are there; a task is done when its tests pass in `scripts/check` and CI is green. The product bar's soak and evidence follow the push.
-
-Order: P19.0 lands first and alone. Wave 1 tasks then run in parallel against its interfaces; wave 2 tasks start when their inputs merge; wave 3 fixes what the owner finds.
+Design: [agents](agents.md). It shipped as a preview in one push ([D88](decisions.md)); the record of that push is [the agent-native push](agent-native-push.md). Follow-ups are P23.
 
 ## P19 — Agent control
 
-- [ ] **P19.0 Skeleton.** Wave 0. Every interface, registration, command name, Settings page and config key of this milestone, with empty bodies. Done when: CI is green and every later task's check prints its skip.
-- [ ] **P19.1 App endpoint.** Wave 1. `app.sock`, the protocol's frames and control JSON, same-uid peers, bounded queues, no main-thread I/O. Done when: hostile-frame tests pass and a call costs ≤ 10 ms p95.
-- [ ] **P19.2 Action catalog.** Wave 1. `ShortcutAction` gains effect and params; `actions.list`, `actions.invoke`, `app.state`. Done when: every action is listed, invoked actions take effect, and state IDs match the daemon's.
-- [ ] **P19.3 Settings as data.** Wave 1. `ConfigSchema` drives the loader; `config.schema`, `get`, `set`, `undo`, applied live. Done when: every Settings control maps to one key and hostile values are rejected as in the file.
-- [ ] **P19.4 CLI.** Wave 1. The app client and `state`, `actions`, `action`, `config`. Done when: every command has an exit-code test and `docs/cli.md` is unchanged from the skeleton.
-- [ ] **P19.5 MCP server.** Wave 1. `davinci mcp` over stdio with the tools in [agents](agents.md#mcp-server) and the skill's rules as instructions. Done when: a scripted stdio session calls every tool and Claude Code lists them.
-- [ ] **P19.6 Agents run agents.** Wave 1. `davinci agent spawn|send|list` and `davinci worktree add|list|remove`, composed from daemon methods and git. Done when: a spawned agent answers a message with `--wait`, and a worktree opens in a pane and refuses a dirty remove.
-- [ ] **P19.7 Skill and setup.** Wave 1. `skills/davinci/SKILL.md`, `davinci setup claude|codex|opencode`, Settings › Agents. Done when: setup against temp homes writes the expected files and the skill's reference regenerates unchanged.
-- [ ] **P19.8 Consent and activity.** Wave 2. Input grants, confirmations, the activity pill, Stop, the content-free log. Done when: every consent row has a test and injected text can't grant.
-- [ ] **P19.9 Parity and proof.** Wave 2. A check that fails when an action, Settings control or config key has no agent path, and `scripts/agent-proof`, a 20-step MCP session. Done when: both run in `scripts/check` and pass.
-- [ ] **P19.10 Extras.** Wave 2, stretch. `ui.find`, `pane.image`, `events.subscribe`. Replaces P18.2. Done when: each has a test, or it is cut at T+4:00.
+- [x] (#753) **P19.0 Skeleton.** Every interface, registration, command name, Settings page and config key of this milestone.
+- [x] (#768) **P19.1 App endpoint.** `app.sock`, the protocol's frames and control JSON, same-uid peers, bounded queues, no main-thread I/O.
+- [x] (#768) **P19.2 Action catalog.** `actions.list`, `actions.invoke`, `app.state`.
+- [x] (#768) **P19.3 Settings as data.** `config.schema`, `get`, `set`, `undo`, applied live.
+- [x] (#759) **P19.4 CLI.** `state`, `actions`, `action`, `config`.
+- [x] (#759) **P19.5 MCP server.** `davinci mcp` over stdio.
+- [x] (#759) **P19.6 Agents run agents.** `davinci agent spawn|send|list` and `davinci worktree add|list|remove`.
+- [x] (#759) **P19.7 Skill and setup.** `skills/davinci/SKILL.md`, `davinci setup claude|codex|opencode`, Settings › Agents.
+- [x] (#768) **P19.8 Consent and activity.** Input grants, confirmations, Stop, the content-free log.
+- [x] (#778) **P19.9 Parity and proof.** The parity check and `scripts/agent-proof`.
+- [x] (#778) **P19.10 Extras.** `ui.find`, `pane.image`, `events.subscribe`.
 
-## P20 — Ask daVinci
+## P20 and P21 — withdrawn
 
-- [ ] **P20.1 Instant commands.** Wave 1. Phrases generated from the catalog and the config schema, matched with no model. Done when: a 120-phrase corpus misfires ≤ 2 % and a match applies in ≤ 50 ms p95.
-- [ ] **P20.2 Ask panel, talk key and speech.** Wave 1. The panel, hold-to-talk with on-device recognition, Settings › Ask. Done when: design-lint and light/dark captures pass, VoiceOver reads each step, and Stop ends a turn within 100 ms.
-- [ ] **P20.3 Brain relay and Codex.** Wave 1. `davinci brain` in a daemon-owned pane, and the Codex app-server client with one `davinci_steps` tool, using the person's own signed-in Codex. Done when: a fake Codex passes handshake, tool-call, forbidden-tool and crash tests, and a real signed-in run returns steps.
-- [ ] **P20.4 API-key and local providers.** Wave 1. OpenAI, Anthropic and loopback OpenAI-compatible streaming, keys in the Keychain, models listed from the provider. Done when: recorded-stream tests pass, including a cut connection and a 401.
-- [ ] **P20.5 Ask loop.** Wave 2. Instant first, then turns of streamed steps through the gate, daVinci steps in-process, Stop. Done when: the scripted fake-brain scenarios in the plan pass in CI.
+Ask daVinci (voice, the talk key, the Ask panel, Live mode, brains) and whole-Mac control (the companion pointer, answer cards, other-app control) were built in the preview and then removed on 2026-12-23 ([D104](decisions.md)). Don't build on them or reopen their issues. A new proposal starts as an issue and a decision.
 
-## P21 — Your whole Mac
+# Milestone G: Open work
 
-- [ ] **P21.1 Steps and gate.** Wave 1. The [step grammar](agents.md#steps), an incremental parser, and the rule-based gate. Done when: every verb round-trips, 200 hostile lines are rejected, and every gate rule has a test.
-- [ ] **P21.2 Element table.** Wave 1. The target app's Accessibility tree as numbered elements; press, focus, set value, type; re-check before acting; secure fields never read. Done when: the fixture table builds in ≤ 30 ms p95 and a secure value never appears.
-- [ ] **P21.3 Events, Drive and Stop.** Wave 1. App-targeted events, Drive behind an opt-in, marked events, `releaseAll`, Esc twice and person takeover. Done when: the fixture receives every input kind in both modes and Esc twice stops within 100 ms.
-- [ ] **P21.4 Seeing and permissions.** Wave 1. Change-gated ScreenCaptureKit frames of the target app by default, and the permissions page. Done when: an idle screen sends no frames and daVinci's panels never appear in a frame.
-- [ ] **P21.5 Companion.** Wave 1. The click-through, capture-excluded pointer and label, and point, circle and highlight marks. Done when: design-lint and captures pass, it never takes a click, and Reduce Motion places instead of flies.
-- [ ] **P21.6 Whole-Mac loop.** Wave 2. Target app, elements, frames, gate, companion, execute, local done checks, and ten fixture scenarios. Done when: the scenarios pass in CI and a real ChatGPT-plan run writes into TextEdit.
+Each task is one issue and one PR. **Needs** is `none` unless stated. Paths, contract changes and acceptance checks are in the linked issue; **Done when** here is the short form. Tasks within a phase are independent unless a **Needs** says otherwise.
+
+## P22 — Terminal fidelity
+
+Programs get exactly what they ask for. Daemon, engine, client and C ABI work, with little or no chrome.
+
+- [ ] **P22.1 OSC 52 clipboard.** #469. Contract first. Done when: a script's OSC 52 write reaches the pasteboard within the bounds and trust rules of other effects, and a mirror never writes it.
+- [ ] **P22.2 Focus reporting.** #470. Contract first. Done when: with mode 1004 on, gaining and losing pane or window focus sends `ESC [ I` and `ESC [ O`, and nothing is sent with it off.
+- [ ] **P22.3 Bell and exit to the app.** #547. Contract first. Done when: the app receives a pane's bell and its child's exit status, and Settings › Notifications can offer the Needs attention and Failed states from them.
+- [ ] **P22.4 Mouse tracking mode.** #339. Contract first. Done when: DECSET 1000, 1002, 1003 or 1006 turns the pane pointer into the arrow and turning them off restores the I-beam.
+- [ ] **P22.5 Explicit cursor blink.** #338. Contract first. Done when: DECSCUSR 2 and mode 12 off stay steady with `terminal.cursor.blink` on, and a blinking style blinks with it off.
+- [ ] **P22.6 Environment table.** #426. Contract first. Done when: `terminal.environment` adds named variables to new panes' allowlisted environment without inheriting the daemon's.
+- [ ] **P22.7 Zsh integration guard.** #184. Done when: a zsh started from an integrated bash or fish shell does not integrate twice, and the shell test covers it.
+- [ ] **P22.8 Secure keyboard entry.** #471. Needs: a decision entry. Done when: the setting turns secure input on while a pane is focused and off when the app or the setting lets go.
+
+## P23 — Agent control follow-ups
+
+Agents in a pane drive daVinci, never another terminal's tools. Design: [agents](agents.md).
+
+- [ ] **P23.1 Everything a person can do.** #807. In progress. Done when: `davinci mcp` covers panes (many in one call), tabs, windows, sessions, every setting, machines and SSH, and `scripts/agent-e2e` passes.
+- [ ] **P23.2 Agents set up on their own.** #806. In progress. Done when: Claude Code, Codex and opencode started in a pane have daVinci's MCP server and skill with no manual step.
+- [ ] **P23.3 Consent before typing.** #771. Done when: `davinci mcp` asks the app for an input grant before typing into a pane the agent did not create.
+- [ ] **P23.4 Replace an orphaned daemon.** #810. In progress. Done when: a daemon whose program was deleted steps aside and the app opens a pane instead of an error.
+- [ ] **P23.5 Tests never reach the person's app.** #812. Done when: `scripts/check` passes with the release app running, and no test resolves the default profile.
+
+## P24 — Reliability
+
+A check that fails once in ten runs costs every contributor time. Fix the cause; never weaken or silently skip a check.
+
+- [ ] **P24.1 PTY launcher flake.** #548. Done when: the zsh login-shell and missing-cwd spawn tests pass 200 runs in a row.
+- [ ] **P24.2 Standalone suites in CI.** #419. Done when: `scripts/check` runs the Renderer and TerminalView suites and a deliberate failure in either fails it.
+- [ ] **P24.3 Renderer shape goldens.** #418. Done when: both goldens match on a clean macOS 27.2 and the CI image.
+- [ ] **P24.4 Glyph-weight golden.** #711. Done when: the light golden passes on macOS 27.2 and the CI image, and a deliberate change still fails it.
+- [ ] **P24.5 Workspace standalone suite.** #649. Done when: `sh macos/Sources/Workspace/run-tests.sh` passes on `main`.
+- [ ] **P24.6 Rename panel checks.** #653. Done when: both checks pass in a full `davinci-app-test` run without loosening them.
+- [ ] **P24.7 App checks without foreground activation.** #685. Done when: the app-shell tests pass from a background shell, and the live glass checks capture or skip with a precise reason.
+- [ ] **P24.8 Hostile file navigation check.** #399. Done when: the check waits for the navigation decision instead of a fixed spin.
+- [ ] **P24.9 Full-screen pointer-reveal check.** #511. Done when: it passes repeatedly in a shared desktop session, or skips with a precise reason.
+- [ ] **P24.10 design-ax quick connect.** #394, #445. Done when: ten consecutive full runs in both appearances pass `quick.connect.*`.
+- [ ] **P24.11 design-ax header split.** #346. Done when: `header.split` passes after `window.fullscreen` with a layout reply delayed up to 5 s.
+- [ ] **P24.12 design-ax remote hosts row.** #388. Done when: a default dark run has no failures, or the check states that it needs `--click`.
+
+## P25 — Cleanup and correctness
+
+- [ ] **P25.1 Split geometry on reload.** #386. Done when: a 2×2 tab survives a daemon layout reload with its nesting.
+- [ ] **P25.2 Menu commands follow the key window.** #345. Done when: with Settings key, session commands are disabled or act on the right terminal window, never a background one.
+- [ ] **P25.3 Remove the retired Appearance command.** #344. Done when: no unwired appearance case remains in `MenuCommand`, `MenuContext`, `MenuValidation` or `AppDelegate`.
+- [ ] **P25.4 Remove the unused procedural glyph tables.** #601. Done when: the tables and their tests are gone and every glyph still comes from its font.
+- [ ] **P25.5 One update check.** #545. Done when: a check from the app menu updates the General pane live, and both entry points persist one last-checked date.
+
+## P26 — Interface polish (maintainer)
+
+Views, chrome, tokens and `docs/design.md`. Listed so nobody duplicates them; contributor PRs here are not merged.
+
+- [ ] **P26.1 Agent activity pill.** #770.
+- [ ] **P26.2 Glass card inner rim.** #715.
+- [ ] **P26.3 Settings target fidelity.** #553, #554, #561, #562, #566.
+- [ ] **P26.4 Window and pane chrome.** #347, #353, #435, #436, #457.
+- [ ] **P26.5 Remote session drop toast.** #414.
+- [ ] **P26.6 Steppers in design shots.** #576.
+
+## P27 — 1.0 release (maintainer)
+
+The gates in [release](release.md) that v0.1.0 skipped.
+
+- [ ] **P27.1 Signing and notarization.** A Developer ID identity and notarized builds from CI.
+- [ ] **P27.2 Name clearance.** The trademark decision in [D30](decisions.md).
+- [ ] **P27.3 Update feed keys.** Signed update feed keys held outside the repository.
+- [ ] **P27.4 1.0.** Needs: P27.1–P27.3. Done when: the release checklist passes and 1.0.0 is published.
 
 ## P18 — After the first public release, only if the product bar passes
 
@@ -523,8 +592,6 @@ Order: P19.0 lands first and alone. Wave 1 tasks then run in parallel against it
 ## Never
 
 Other desktop platforms, accounts, remote desktop, cloud sync, telemetry, ads, paid tiers, a built-in AI provider, in-process plugins, a custom browser engine, an inbox.
-
-Ask daVinci uses the person's own agent, plan or key. daVinci provides no model, no account, no relay and no payment.
 
 ## Biggest risks
 
@@ -538,9 +605,4 @@ Ask daVinci uses the person's own agent, plan or key. daVinci provides no model,
 | Rendering correctness | P8.1–P8.3 | Keep the CoreText path shipping |
 | Daemon crash ends all sessions | P15.2, P15.3 | Revisit one process per window |
 | Feature creep | Product bar | Remove the feature |
-| A provider changes what open-source apps may do with a person's plan | P20.3, P20.4, D89 | Keep the API-key, local-model and person-run agent routes; drop the affected route |
 | Prompt injection from pane text or pages | P19.8 | Grants and confirmations only from the person; block the release |
-| Provider latency makes Ask feel slow | P20.1, P20.5 | Grow instant commands; show steps as they stream |
-| Microphone privacy | P20.2 | On-device only, hold-to-talk only, or no voice |
-| An agent acts wrongly in another app | P21.1, P21.2, P21.3 | Background by default, re-check before acting, always ask before anything irreversible |
-| Screen privacy | P21.4 | One app by default, frames only on change, panels and secure fields excluded |
