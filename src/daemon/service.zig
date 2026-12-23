@@ -3,6 +3,15 @@
 
 const std = @import("std");
 const c = std.c;
+
+/// `_NSGetExecutablePath` keeps returning the launch path after the file is
+/// removed, so a failed `access` means the program is gone.
+fn executableExists() bool {
+    var buffer: [c.PATH_MAX]u8 = undefined;
+    var size: u32 = buffer.len;
+    if (c._NSGetExecutablePath(&buffer, &size) != 0) return true;
+    return c.access(@ptrCast(&buffer), c.X_OK) == 0;
+}
 const limits = @import("protocol").limits;
 const protocol = @import("protocol");
 const model = @import("model");
@@ -72,6 +81,10 @@ pub const Spawned = union(enum) {
 pub const StopReason = union(enum) {
     signal: c_int,
     request,
+    /// This daemon's program file was deleted or replaced on disk, so it can
+    /// no longer start a pane. With no live pane it stops, and the next client
+    /// starts the installed daemon in its place.
+    executable_missing,
 };
 
 /// A control response must fit `limits.control_json_max`. JSON escaping can
@@ -265,6 +278,24 @@ pub const Service = struct {
             }
         }
         return count;
+    }
+
+    /// A pane that cannot start leaves the client with nothing to show. When
+    /// the cause is this daemon's own program having been deleted (a moved or
+    /// rebuilt install, or a removed build folder), keeping the daemon alive
+    /// only repeats the failure. With no open window it stops after replying, so
+    /// the client's reconnect starts a daemon that can spawn; with live panes it
+    /// keeps draining them (Rule 5) and says why new panes fail.
+    fn replySpawnFailed(self: *Service, entry: *Peer, request_id: u64) !void {
+        if (!executableExists()) {
+            // Closed panes held only for undo do not count: nobody sees them.
+            if (self.state.windows.items.len == 0 and self.stop_reason == null) {
+                self.stop_reason = .executable_missing;
+                return self.replyError(entry, request_id, "internal", "The background service was moved or deleted and is restarting. Try again.");
+            }
+            return self.replyError(entry, request_id, "internal", "The background service was moved or deleted. Quit daVinci's sessions and reopen it to start new panes.");
+        }
+        return self.replyError(entry, request_id, "internal", "The pane could not be started.");
     }
 
     pub fn paneCount(self: *const Service) usize {
@@ -911,7 +942,7 @@ pub const Service = struct {
         const ids = self.state.id_generator.forRevision(3, self.state.revision);
 
         var spawned = self.spawnForPane(spec, ids[2]) catch
-            return self.replyError(entry, request_id, "internal", "The pane could not be started.");
+            return self.replySpawnFailed(entry, request_id);
         defer abortSpawned(spawned);
 
         _ = (try self.applyAction(entry, request_id, .{ .create_window = .{
@@ -952,7 +983,7 @@ pub const Service = struct {
         const ids = self.state.id_generator.forRevision(2, self.state.revision);
 
         var spawned = self.spawnForPane(spec, ids[1]) catch
-            return self.replyError(entry, request_id, "internal", "The pane could not be started.");
+            return self.replySpawnFailed(entry, request_id);
         defer abortSpawned(spawned);
 
         _ = (try self.applyAction(entry, request_id, .{ .new_tab = .{
@@ -1007,7 +1038,7 @@ pub const Service = struct {
         const ids = self.state.id_generator.forRevision(2, self.state.revision);
 
         var spawned = self.spawnForPane(spec, ids[1]) catch
-            return self.replyError(entry, request_id, "internal", "The pane could not be started.");
+            return self.replySpawnFailed(entry, request_id);
         defer abortSpawned(spawned);
 
         _ = (try self.applyAction(entry, request_id, .{ .new_tab = .{
@@ -1037,7 +1068,7 @@ pub const Service = struct {
         const ids = self.state.id_generator.forRevision(2, self.state.revision);
 
         var spawned = self.spawnForPane(spec, ids[1]) catch
-            return self.replyError(entry, request_id, "internal", "The pane could not be started.");
+            return self.replySpawnFailed(entry, request_id);
         defer abortSpawned(spawned);
 
         _ = (try self.applyAction(entry, request_id, .{ .split_pane = .{

@@ -107,6 +107,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
             .request => logger.event(.info, "daemon.stop_requested", &.{
                 .{ .name = "request", .value = .{ .boolean = true } },
             }),
+            .executable_missing => logger.event(.warn, "daemon.executable_missing", &.{}),
         }
     }
 

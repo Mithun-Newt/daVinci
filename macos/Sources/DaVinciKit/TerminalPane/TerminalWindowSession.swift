@@ -323,6 +323,10 @@ public final class TerminalWindowSession: NSObject {
     /// True after the daemon connection first reached ready, so a later drop
     /// is a change of state rather than the first attempt.
     private var didSeeConnected = false
+    /// A daemon whose program was deleted stops when asked for a pane, and
+    /// the next start launches the installed one. One quiet retry covers that
+    /// hand-over, so the person sees a pane instead of a failure toast.
+    private var retriedPaneCreation = false
 
     public init(
         endpoint: Endpoint = .local,
@@ -650,6 +654,7 @@ public final class TerminalWindowSession: NSObject {
         cancelConnectingToast()
         switch result {
         case let .ready(layout):
+            retriedPaneCreation = false
             let reattached = didSeeConnected
             isReady = true
             didSeeConnected = true
@@ -669,6 +674,13 @@ public final class TerminalWindowSession: NSObject {
             syncTheme(force: true)
             onConnectionStateChange?(.connected)
         case let .failure(failure):
+            if case .invalidLayout = failure, case .local = endpoint, !retriedPaneCreation {
+                retriedPaneCreation = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    self?.start()
+                }
+                return
+            }
             let presented = failure.terminalFailure
             FileHandle.standardError.write(
                 Data("daVinci: terminal setup failed: \(presented.title) — \(presented.detail)\n".utf8)
