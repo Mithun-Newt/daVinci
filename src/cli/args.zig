@@ -79,8 +79,6 @@ pub const Command = union(enum) {
     agent: []const []const u8,
     worktree: []const []const u8,
     setup: []const []const u8,
-    brain: []const []const u8,
-    ask: []const []const u8,
     new: NewOptions,
     ls,
     attach: struct { pane: []const u8 },
@@ -201,12 +199,6 @@ pub fn parse(args: []const []const u8) ParseError!Parsed {
     }
     if (std.mem.eql(u8, command, "setup")) {
         return .{ .command = .{ .setup = cursor.rest() }, .json = json, .on = on };
-    }
-    if (std.mem.eql(u8, command, "brain")) {
-        return .{ .command = .{ .brain = cursor.rest() }, .json = json, .on = on };
-    }
-    if (std.mem.eql(u8, command, "ask")) {
-        return .{ .command = .{ .ask = cursor.rest() }, .json = json, .on = on };
     }
 
     if (std.mem.eql(u8, command, "new")) {

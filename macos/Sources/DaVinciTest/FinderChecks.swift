@@ -138,10 +138,8 @@ enum FinderChecks {
         )
         check("finder: new tab is Command-N", FinderCommand.newTab.item.shortcut?.display == "⌘N")
         check(
-            "finder: ask and agents settings are command rows",
-            FinderCommand.ask.item.action == .runCommand("ask")
-                && FinderCommand.settingsAsk.item.action == .runCommand("settings-ask")
-                && FinderCommand.agentsSettings.item.action == .runCommand("agents-settings")
+            "finder: agents settings is a command row",
+            FinderCommand.agentsSettings.item.action == .runCommand("agents-settings")
         )
         check(
             "finder: split down is Shift-Command-D",

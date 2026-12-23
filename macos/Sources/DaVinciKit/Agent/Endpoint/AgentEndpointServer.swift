@@ -415,7 +415,7 @@ final class AgentEndpointConnection: @unchecked Sendable {
         guard offersZero else { return nil }
 
         guard let clientKind = members["client_kind"]?.stringValue,
-              ["cli", "mcp", "brain", "test"].contains(clientKind)
+              ["cli", "mcp", "test"].contains(clientKind)
         else { return nil }
 
         var agentName: String?

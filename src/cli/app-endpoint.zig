@@ -31,7 +31,6 @@ pub const Error = error{
 pub const ClientKind = enum {
     cli,
     mcp,
-    brain,
     @"test",
 };
 

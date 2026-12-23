@@ -18,7 +18,7 @@ enum ConfigSchemaChecks {
         let keys = entries.map(\.key)
         check(
             "config schema: every key appears once",
-            entries.count > 60 && Set(keys).count == keys.count
+            entries.count > 40 && Set(keys).count == keys.count
         )
         let defaults = AppConfig.default
         let defaultsOK = entries.allSatisfy { entry in
@@ -89,11 +89,26 @@ enum ConfigSchemaChecks {
         let personOnly = Set(entries.filter(\.personOnly).map(\.key))
         check(
             "config schema: person-only keys are exactly the owner's list",
-            personOnly == [
-                "ask.enabled", "ask.brain", "ask.baseURL", "ask.wholeMac",
-                "ask.voice.engine", "ask.voice.serverURL", "agent.endpoint",
-                "ask.live.enabled", "ask.live.provider", "ask.live.model",
-            ]
+            personOnly == ["agent.endpoint"]
+        )
+        let removedPrefix = "ask"
+        check(
+            "config schema: no removed Ask keys remain",
+            !keys.contains { $0.split(separator: ".").first == Substring(removedPrefix) }
+        )
+        let legacy = """
+        \(removedPrefix).enabled = true
+        \(removedPrefix).brain = "codex"
+        \(removedPrefix).showSteps = false
+        \(removedPrefix).voice.engine = "apple"
+        shortcut.ask = "none"
+        shortcut.settings-ask = "none"
+        appearance = "dark"
+        """
+        let legacyConfig = try? ConfigLoader.parse(Data(legacy.utf8))
+        check(
+            "config schema: a file with old Ask keys loads and ignores them",
+            legacyConfig?.appearance == .dark
         )
         let notLive = Set(entries.filter { !$0.live }.map(\.key))
         check("config schema: only window.showOnLaunch waits for launch", notLive == ["window.showOnLaunch"])
@@ -258,7 +273,7 @@ enum ConfigSchemaChecks {
                     && appearance?["live"]?.boolValue == true
                     && appearance?["personOnly"]?.boolValue == false
                     && (appearance?["description"]?.stringValue?.isEmpty == false)
-                    && byKey["ask.enabled"]?["personOnly"]?.boolValue == true
+                    && byKey["agent.endpoint"]?["personOnly"]?.boolValue == true
                     && byKey["terminal.font.size"]?["min"]?.numberValue == 8
                     && byKey["terminal.font.size"]?["max"]?.numberValue == 72
                     && byKey["notifications.volume"]?["type"]?.stringValue == "int"
@@ -355,17 +370,17 @@ enum ConfigSchemaChecks {
         // Person-only keys never change from an agent.
         let personOnlyDenied = pumpRequest(client, 
             "config.set",
-            .object(["key": .string("ask.enabled"), "value": .bool(false)])
+            .object(["key": .string("agent.endpoint"), "value": .bool(false)])
         )
         let personOnlyFile = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         check(
             "config schema: config.set refuses person-only keys with denied and person_only",
             personOnlyDenied?.errorCode == "denied"
                 && personOnlyDenied?.errorReason == "person_only"
-                && store.config.ask.enabled == true
-                && !personOnlyFile.contains("ask.enabled = false")
+                && store.config.agentEndpoint == true
+                && !personOnlyFile.contains("agent.endpoint = false")
         )
-        for key in ["ask.brain", "ask.baseURL", "ask.wholeMac", "ask.voice.engine", "ask.voice.serverURL", "agent.endpoint", "ask.live.enabled", "ask.live.provider", "ask.live.model"] {
+        for key in ConfigSchema.entries.filter(\.personOnly).map(\.key) {
             let refused = pumpRequest(client, 
                 "config.set",
                 .object(["key": .string(key), "value": .string("x")])

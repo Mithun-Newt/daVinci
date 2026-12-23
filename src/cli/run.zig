@@ -101,7 +101,7 @@ pub fn run(
     // The agent-facing commands reach the app endpoint or the daemon through
     // their own clients, so a stub returns before this daemon connection.
     switch (parsed.command) {
-        .state, .actions, .action, .config, .mcp, .agent, .worktree, .setup, .brain, .ask => return commands.runStub(allocator, parsed.command, out, err, options.io),
+        .state, .actions, .action, .config, .mcp, .agent, .worktree, .setup => return commands.runStub(allocator, parsed.command, out, err, options.io),
         else => {},
     }
 

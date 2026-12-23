@@ -93,6 +93,14 @@
     },
     {
       "default" : true,
+      "description" : "Derive the 256-colour grey ramp (232-255) from the theme so it follows light and dark.",
+      "key" : "terminal.palette.adaptiveGreys",
+      "live" : true,
+      "personOnly" : false,
+      "type" : "bool"
+    },
+    {
+      "default" : true,
       "description" : "Save terminal text between runs so a pane can restore its screen and scrollback.",
       "key" : "history.save",
       "live" : true,
@@ -430,173 +438,6 @@
       "live" : true,
       "personOnly" : false,
       "type" : "string"
-    },
-    {
-      "default" : true,
-      "description" : "Show Ask daVinci's typed, spoken and on-screen features.",
-      "key" : "ask.enabled",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "bool"
-    },
-    {
-      "default" : "",
-      "description" : "Ask route such as codex, openai, anthropic, claude or local.",
-      "key" : "ask.brain",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "Model name the chosen provider lists.",
-      "key" : "ask.model",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "string"
-    },
-    {
-      "default" : "ctrl+option+space",
-      "description" : "Hold to talk, tap to type.",
-      "key" : "ask.talkKey",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "string"
-    },
-    {
-      "default" : "off",
-      "description" : "How far Ask reaches beyond daVinci: off, background or drive.",
-      "key" : "ask.wholeMac",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "enum",
-      "values" : [
-        "off",
-        "background",
-        "drive"
-      ]
-    },
-    {
-      "default" : false,
-      "description" : "Show each step beside the companion's bubble.",
-      "key" : "ask.showSteps",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "bool"
-    },
-    {
-      "default" : false,
-      "description" : "The first-run welcome card has been shown.",
-      "key" : "ask.onboarded",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "bool"
-    },
-    {
-      "default" : "",
-      "description" : "An OpenAI-compatible base URL for an API key or local server.",
-      "key" : "ask.baseURL",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "Fast or balanced effort for the brain.",
-      "key" : "ask.thinking",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "Speech engine name such as apple, local or cloud.",
-      "key" : "ask.voice.engine",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "BCP 47 language for speech recognition.",
-      "key" : "ask.voice.language",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "URL of a local speech server when that engine is chosen.",
-      "key" : "ask.voice.serverURL",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "string"
-    },
-    {
-      "default" : false,
-      "description" : "Say Ask's replies aloud with the system voice.",
-      "key" : "ask.speakReplies",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "bool"
-    },
-    {
-      "default" : false,
-      "description" : "Turn on Live mode, which sends voice and screen to the provider.",
-      "key" : "ask.live.enabled",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "bool"
-    },
-    {
-      "default" : "",
-      "description" : "Realtime provider for Live mode.",
-      "key" : "ask.live.provider",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "Realtime model for Live mode.",
-      "key" : "ask.live.model",
-      "live" : true,
-      "personOnly" : true,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "Answer card text size such as regular or large.",
-      "key" : "ask.answer.textSize",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "Pointer colour name from the system colours.",
-      "key" : "ask.companion.color",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "string"
-    },
-    {
-      "default" : "",
-      "description" : "Companion pointer speed: fast, normal or off.",
-      "key" : "ask.companion.speed",
-      "live" : true,
-      "personOnly" : false,
-      "type" : "string"
-    },
-    {
-      "default" : 0,
-      "description" : "Extra seconds a companion bubble stays visible.",
-      "key" : "ask.bubble.dwell",
-      "live" : true,
-      "max" : 60,
-      "min" : 0,
-      "personOnly" : false,
-      "type" : "double"
     },
     {
       "default" : "claude {task}",

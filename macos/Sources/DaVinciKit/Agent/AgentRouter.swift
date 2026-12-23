@@ -85,7 +85,7 @@ public extension JSONValue {
 }
 
 /// How an agent action affects the person's state. The consent gate uses the
-/// same classes for app calls, MCP tools and Ask steps.
+/// same classes for app calls and MCP tools.
 public enum AgentEffect: String, Sendable {
     case read
     case readContent
@@ -179,19 +179,5 @@ public enum AgentHandlers {
         SetupHandlers.register(into: router)
         ConsentHandlers.register(into: router)
         ExtrasHandlers.register(into: router)
-        InstantCommandHandlers.register(into: router)
-        AskPanelHandlers.register(into: router)
-        CodexBrainHandlers.register(into: router)
-        BrainHTTPHandlers.register(into: router)
-        AskLoopHandlers.register(into: router)
-        LiveModeHandlers.register(into: router)
-        SpeechEngineHandlers.register(into: router)
-        StepGrammarHandlers.register(into: router)
-        ElementTableHandlers.register(into: router)
-        MacEventsHandlers.register(into: router)
-        FrameSourceHandlers.register(into: router)
-        CompanionHandlers.register(into: router)
-        WholeMacLoopHandlers.register(into: router)
-        AnswersAndMarksHandlers.register(into: router)
     }
 }

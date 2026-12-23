@@ -36,7 +36,7 @@ enum MenuChecks {
             "menu: the app menu lists the standard items in order",
             itemTitles(menu.items[0].submenu) == [
                 "About daVinci", "Check for Updates\u{2026}", "Settings\u{2026}",
-                "Ask daVinci\u{2026}", "Agents Settings\u{2026}",
+                "Agents Settings\u{2026}",
                 "Services", "Hide daVinci", "Hide Others", "Show All", "Quit daVinci",
             ]
         )
@@ -116,7 +116,7 @@ enum MenuChecks {
         let settingsPaneActions: Set<ShortcutAction> = [
             .settingsServer, .settingsGeneral, .settingsInterface,
             .settingsTerminal, .settingsShortcuts, .settingsNotifications,
-            .settingsAsk, .settingsRemoteHosts, .settingsDeveloper,
+            .settingsRemoteHosts, .settingsDeveloper,
         ]
         let missing = ShortcutAction.allCases
             .filter { !settingsPaneActions.contains($0) }

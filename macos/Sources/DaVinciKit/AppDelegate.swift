@@ -27,7 +27,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var terminalSession: TerminalWindowSession?
     private var extraWindows: [NSWindow] = []
     private var extraSessions: [ObjectIdentifier: TerminalWindowSession] = [:]
-    private var askStatusItem: AskStatusItem?
     private var extraHideDelegates: [ObjectIdentifier: WindowHideDelegate] = [:]
     private var restoration: WindowRestorationController?
     private let configWrite = ConfigWriteService()
@@ -216,12 +215,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         showSettings(section: nil)
     }
 
-    /// Opens Settings on the Ask daVinci page, for the status item and the
-    /// first-run cards' "More in Settings".
-    @objc public func showAskSettings(_ sender: Any?) {
-        showSettings(section: SettingsPane.ask.rawValue)
-    }
-
     /// Open Settings, optionally on one pane. A window that is already open
     /// replaces its root view so the requested pane is shown immediately.
     private func showSettings(section: String?) {
@@ -310,8 +303,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             showAbout()
         case .settings:
             showSettings(section: nil)
-        case .ask:
-            AskSession.shared.openTyped()
         case .agentsSettings:
             showSettings(section: ShortcutAction.agentsSettings.settingsSection)
         case .checkForUpdates:
@@ -347,8 +338,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             showSettings(section: ShortcutAction.settingsShortcuts.settingsSection)
         case .settingsNotifications:
             showSettings(section: ShortcutAction.settingsNotifications.settingsSection)
-        case .settingsAsk:
-            showSettings(section: ShortcutAction.settingsAsk.settingsSection)
         case .settingsRemoteHosts:
             showSettings(section: ShortcutAction.settingsRemoteHosts.settingsSection)
         case .settingsDeveloper:
@@ -763,7 +752,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         case .about: .about
         case .checkForUpdates: .checkForUpdates
         case .settings: .settings
-        case .ask: .ask
         case .agentsSettings: .agentsSettings
         case .commandPalette: .finder
         case .showMainWindow: .showMainWindow
@@ -826,7 +814,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         case .settingsTerminal: .settingsTerminal
         case .settingsShortcuts: .settingsShortcuts
         case .settingsNotifications: .settingsNotifications
-        case .settingsAsk: .settingsAsk
         case .settingsRemoteHosts: .settingsRemoteHosts
         case .settingsDeveloper: .settingsDeveloper
         case .addRemoteHost: .addRemoteHost
@@ -964,18 +951,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         store.start()
     }
 
-    /// Start the app-owned agent surfaces once each. Both keys are person-only
-    /// settings, so a reload is the only way they change while the app runs.
+    /// Start the app-owned agent surfaces once each. The key is a person-only
+    /// setting, so a reload is the only way it changes while the app runs.
     private func startAgentFeatures(_ config: AppConfig) {
         if config.agentEndpoint {
             AppEndpoint.start()
         } else {
             AppEndpoint.stop()
         }
-        if config.ask.enabled, askStatusItem == nil {
-            askStatusItem = AskStatusItem()
-        }
-        LiveModeController.shared.apply(config)
     }
 
     /// The global keys live beside `config.toml`. Every change re-registers

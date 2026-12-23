@@ -676,6 +676,18 @@ func checkMenuBar(_ report: inout Report, application: AXUIElement) {
     } else {
         report.fail("menu.bar", "titles are \(names)")
     }
+    let appItems = menuBarItems(application).first.map(menuItems(of:)) ?? []
+    if appItems.contains(where: { title($0).contains("Ask daVinci") }) {
+        report.fail("menu.noAsk", "the app menu still lists Ask daVinci")
+    } else {
+        report.pass("menu.noAsk")
+    }
+    let extras = elementAttribute(application, "AXExtrasMenuBar").map(children) ?? []
+    if extras.isEmpty {
+        report.pass("menu.noStatusItem")
+    } else {
+        report.fail("menu.noStatusItem", "\(extras.count) extra menu bar item(s)")
+    }
 }
 
 func checkMenuFile(_ report: inout Report, application: AXUIElement) {
@@ -796,12 +808,21 @@ func checkSettingsWindow(_ report: inout Report, application: AXUIElement) {
     let elements = descendants(settings)
     let paneTitles = [
         "Server", "General", "Remote Hosts", "Interface", "Themes", "Terminal",
-        "Shortcuts", "Notifications", "Developer",
+        "Shortcuts", "Notifications", "Agents", "Developer",
     ]
     if paneTitles.contains(title(settings)) {
         report.pass("settings.window")
     } else {
         report.fail("settings.window", "title \"\(title(settings))\" is not a pane title")
+    }
+    let hasAsk = elements.contains {
+        title($0).contains("Ask daVinci")
+            || (stringAttribute($0, kAXValueAttribute) ?? "").contains("Ask daVinci")
+    }
+    if hasAsk {
+        report.fail("settings.noAsk", "Settings still lists Ask daVinci")
+    } else {
+        report.pass("settings.noAsk")
     }
 
     guard let windowFrame = frame(settings) else {
@@ -1622,11 +1643,13 @@ report.pass("ax.trusted")
 let allChecks: Set<String> = [
     "app.window", "window.buttons", "window.buttons.owner", "header.band",
     "window.buttons.hit", "menu.bar", "menu.file", "menu.edit",
-    "menu.view.noAppearance", "menu.settings", "quick.connect.open",
+    "menu.view.noAppearance", "menu.settings", "menu.noAsk", "menu.noStatusItem",
+    "quick.connect.open",
     "quick.connect.focus", "quick.connect.row", "quick.connect.dismiss", "window.minimize",
     "window.fullscreen", "header.split", "window.drag", "titlebar.doubleClick",
     "settings.window", "settings.size", "settings.search", "settings.toolbar",
     "settings.navigation", "settings.selection", "settings.remoteHosts",
+    "settings.noAsk",
     "sessions.noTitlebarControl", "sessions.menu", "sessions.savedHost",
     "sessions.addHost", "live.connect",
 ]
@@ -1730,7 +1753,8 @@ if options.click {
 }
 
 if wants("settings.window") || wants("settings.size") || wants("settings.search")
-    || wants("settings.toolbar") || wants("settings.navigation") || wants("settings.selection") {
+    || wants("settings.toolbar") || wants("settings.navigation") || wants("settings.selection")
+    || wants("settings.noAsk") {
     checkSettingsWindow(&report, application: application)
 }
 if wants("settings.remoteHosts") {

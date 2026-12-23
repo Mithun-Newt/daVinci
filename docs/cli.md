@@ -34,7 +34,7 @@ Commands:
   version             Show the release version and build
   agents              state, actions, config, mcp, agent, worktree, setup (davinci help agents)
   help                Show this help
-
+DAVINCI_SOCKET (when non-empty) selects the daemon socket, including auto-start.
 IDs accept a short hexadecimal prefix. Options:
   --json              Machine-readable output
   --title/--tab-title/--cwd new, open: titles and pane directory

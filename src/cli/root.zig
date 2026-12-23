@@ -26,7 +26,6 @@ pub const mcp_tools = @import("mcp-tools.zig");
 pub const agents = @import("agents.zig");
 pub const worktree = @import("worktree.zig");
 pub const setup = @import("setup.zig");
-pub const brain = @import("brain.zig");
 
 pub const run = @import("run.zig").run;
 pub const Options = @import("run.zig").Options;
@@ -58,5 +57,4 @@ test {
     _ = @import("agents.zig");
     _ = @import("worktree.zig");
     _ = @import("setup.zig");
-    _ = @import("brain.zig");
 }

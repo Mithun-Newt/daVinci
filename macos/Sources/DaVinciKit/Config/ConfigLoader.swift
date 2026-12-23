@@ -178,66 +178,6 @@ public enum ConfigLoader {
     # notifications.done.sound = false
     # notifications.done.soundName = "Glass"
 
-    # ask.enabled: show Ask daVinci's typed, spoken and on-screen features (default true).
-    # ask.enabled = true
-
-    # ask.brain: Ask route such as "codex", "openai", "anthropic", "claude" or "local" (default "").
-    # ask.brain = ""
-
-    # ask.model: model name the chosen provider lists (default "").
-    # ask.model = ""
-
-    # ask.talkKey: hold to talk, tap to type (default "ctrl+option+space").
-    # ask.talkKey = "ctrl+option+space"
-
-    # ask.wholeMac: how far Ask reaches beyond daVinci: "off", "background" or "drive" (default "off").
-    # ask.wholeMac = "off"
-
-    # ask.showSteps: show each step beside the companion's bubble (default false).
-    # ask.showSteps = false
-
-    # ask.onboarded: the first-run welcome card has been shown (default false).
-    # ask.onboarded = false
-
-    # ask.baseURL: an OpenAI-compatible base URL for an API key or local server (default "").
-    # ask.baseURL = ""
-
-    # ask.thinking: "fast" or "balanced" for the brain's effort (default "").
-    # ask.thinking = ""
-
-    # ask.voice.engine: speech engine name such as "apple", "local" or "cloud" (default "").
-    # ask.voice.engine = ""
-
-    # ask.voice.language: BCP 47 language for speech recognition (default "").
-    # ask.voice.language = ""
-
-    # ask.voice.serverURL: URL of a local speech server when that engine is chosen (default "").
-    # ask.voice.serverURL = ""
-
-    # ask.speakReplies: say Ask's replies aloud with the system voice (default false).
-    # ask.speakReplies = false
-
-    # ask.live.enabled: turn on Live mode, which sends voice and screen to the provider (default false).
-    # ask.live.enabled = false
-
-    # ask.live.provider: realtime provider for Live mode (default "").
-    # ask.live.provider = ""
-
-    # ask.live.model: realtime model for Live mode (default "").
-    # ask.live.model = ""
-
-    # ask.answer.textSize: answer card text size such as "regular" or "large" (default "").
-    # ask.answer.textSize = ""
-
-    # ask.companion.color: pointer colour name from the system colours (default "").
-    # ask.companion.color = ""
-
-    # ask.companion.speed: companion pointer speed: "fast", "normal" or "off" (default "").
-    # ask.companion.speed = ""
-
-    # ask.bubble.dwell: extra seconds a companion bubble stays visible (default 0).
-    # ask.bubble.dwell = 0
-
     # agent.endpoint: let agents drive daVinci over the local app endpoint (default true).
     # agent.endpoint = true
 
@@ -331,12 +271,10 @@ public enum ConfigLoader {
     # shortcut.settings-terminal = "none"
     # shortcut.settings-shortcuts = "none"
     # shortcut.settings-notifications = "none"
-    # shortcut.settings-ask = "none"
     # shortcut.settings-remote-hosts = "none"
     # shortcut.settings-developer = "none"
     # shortcut.keyboard-shortcuts = "none"
     # shortcut.diagnostics = "none"
-    # shortcut.ask = "none"
     # shortcut.agents-settings = "none"
 
     """ + "\n"
@@ -387,6 +325,11 @@ public enum ConfigLoader {
             let rawValue = String(line[line.index(after: equals)...])
             let value = stripComment(rawValue).trimmingCharacters(in: .whitespaces)
 
+            if key.split(separator: ".").first == "ask" {
+                // Ask daVinci was removed for now (D104). Old files may still
+                // hold its keys; ignore them so the rest of the file loads.
+                continue
+            }
             if key == "pane.translucent" {
                 // The pre-v2 key. An explicit pane.material line always wins,
                 // in either order; existing files keep their meaning.
@@ -426,6 +369,9 @@ public enum ConfigLoader {
             }
             let name = String(key.dropFirst("shortcut.".count))
             guard let action = ShortcutAction(rawValue: name) else {
+                // Ask daVinci was removed for now (D104); old bindings are
+                // ignored so the rest of the file still loads.
+                if name == "ask" || name == "settings-ask" { continue }
                 throw ConfigError(line: lineNumber, reason: "unknown action \"\(name)\"")
             }
             let binding: ShortcutBinding?

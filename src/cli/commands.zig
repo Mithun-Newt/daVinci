@@ -16,7 +16,6 @@ const mcp = @import("mcp.zig");
 const agents = @import("agents.zig");
 const worktree = @import("worktree.zig");
 const setup = @import("setup.zig");
-const brain = @import("brain.zig");
 
 pub const exit_ok: u8 = 0;
 pub const exit_error: u8 = 1;
@@ -50,7 +49,7 @@ pub const Runner = struct {
         switch (command) {
             .help => help.write(self.out) catch {},
             .help_agents => help.writeAgents(self.out) catch {},
-            .state, .actions, .action, .config, .mcp, .agent, .worktree, .setup, .brain, .ask => return runStub(self.allocator, command, self.out, self.err, std.Io.Threaded.global_single_threaded.io()),
+            .state, .actions, .action, .config, .mcp, .agent, .worktree, .setup => return runStub(self.allocator, command, self.out, self.err, std.Io.Threaded.global_single_threaded.io()),
             .new => |options| return self.createWindow(options, null),
             .ls => return self.list(),
             .attach => |value| return self.attach(value.pane),
@@ -714,12 +713,10 @@ pub fn runStub(
         .actions => |rest| agent_commands.runActions(allocator, rest, out),
         .action => |rest| agent_commands.runAction(allocator, rest, out),
         .config => |rest| agent_commands.runConfig(allocator, rest, out),
-        .ask => |rest| agent_commands.runAsk(allocator, rest, out),
         .mcp => |rest| mcp.run(allocator, rest, out),
         .agent => |rest| agents.runCommand(allocator, rest, out),
         .worktree => |rest| worktree.runCommand(allocator, rest, out),
         .setup => |rest| setup.run(allocator, rest, out),
-        .brain => |rest| brain.run(allocator, rest, out),
         else => return exit_ok,
     };
     const name = switch (command) {
@@ -727,18 +724,16 @@ pub fn runStub(
         .actions => "actions",
         .action => "action",
         .config => "config",
-        .ask => "ask",
         .mcp => "mcp",
         .agent => "agent",
         .worktree => "worktree",
         .setup => "setup",
-        .brain => "brain",
         else => "command",
     };
     result catch |failure| {
         if (failure == error.CommandFailed) {
             return switch (command) {
-                .state, .actions, .action, .config, .ask => agent_commands.lastExitCode(),
+                .state, .actions, .action, .config => agent_commands.lastExitCode(),
                 .agent => agents.lastExitCode(),
                 .worktree => worktree.lastExitCode(),
                 .setup => setup.lastExitCode(),

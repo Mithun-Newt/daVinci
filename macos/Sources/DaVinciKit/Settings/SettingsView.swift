@@ -270,7 +270,6 @@ public struct SettingsView: View {
             case .terminal: TerminalPane(model: model, query: query)
             case .shortcuts: ShortcutsPane(model: model, query: query)
             case .notifications: NotificationsPane(model: model, query: query)
-            case .ask: AskPane(model: model)
             case .agents: AgentsPane(model: model)
             case .developer: DeveloperPane(model: model)
             }

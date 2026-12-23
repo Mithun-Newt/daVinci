@@ -39,22 +39,6 @@ are things you start:
   cloud account and no project-operated server. A remote daemon is untrusted;
   SSH is its only transport.
 
-- **Ask daVinci (planned, off until you choose a provider).** When you ask for
-  something a local command can't do, the request text and a compact
-  description of your windows (titles, directories, program names, focus) go
-  to the provider you chose: your ChatGPT plan, your own API key, a local
-  model, or your own Claude Code session. Terminal text and pane images go
-  only when you allow an agent to read them. Speech is recognized on your Mac
-  and audio never leaves it. Credentials stay in your Keychain and are passed
-  only to the agent process. Nothing goes to daVinci or to the project. See
-  [agents](agents.md#privacy).
-- **Your whole Mac (planned, off until you turn it on).** When Ask acts in
-  another app, the target app's element labels and values go to your chosen
-  provider. Screen frames of that app go too, only when it changed and only
-  when a step needs pixels. Whole-screen capture is a separate opt-in.
-  Password fields are never read. See
-  [agents](agents.md#part-3-your-whole-mac).
-
 Building from source also uses the network once: `zig build` downloads the
 pinned libghostty-vt engine. That is a build-time download of a public library,
 not a runtime report about you.
@@ -65,9 +49,7 @@ not a runtime report about you.
   otherwise.
 - No user account, cloud sync, hosted workspace or central session store.
 - No automatic crash or diagnostic upload.
-- No built-in model provider and no background connection to one. Ask
-  daVinci reaches only the provider you chose, only to answer a request you
-  made, and no relay of ours sits in between.
+- No built-in model provider and no background connection to one.
 - No reading of other applications' data. Clipboard reads are denied by the
   terminal engine; the app asks macOS for access it needs through normal
   prompts, and does not request Full Disk Access at launch.

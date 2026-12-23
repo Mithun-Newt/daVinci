@@ -148,23 +148,19 @@ The app may hold connections to several daemons: one local and others through SS
 
 ## Agents
 
-Agents and Ask daVinci use the same actions as the person. Design: [agents](agents.md).
+Agents use the same actions as the person. Design: [agents](agents.md).
 
 ```text
  agent (any MCP client) ── stdio ── davinci mcp ─┬─ daemon socket ── window model, panes, text
                                                  └─ app.sock ─────── actions, settings, UI state
- Ask (app) ◀── app.sock ── davinci brain (pane program) ── stdio ── codex app-server (person's own)
- Ask (app) ── HTTPS or loopback ── API-key or local model
 ```
 
 | State | Owner |
 |---|---|
-| Action catalog, app endpoint, Ask panel, microphone, on-device speech, element table, capture, events, companion | app |
-| The brain relay and its Codex child, as an ordinary pane program | daemon, as for any pane |
+| Action catalog, app endpoint, agent setup and activity | app |
 | Grants for the current agent session | the endpoint that enforces them |
 
 - **The app endpoint** is the app's own Unix socket (`app.sock`, beside the daemon's), not a relay through the daemon. The daemon never waits for a client, and a remote daemon can't reach local app actions ([D90](decisions.md)).
-- **The brain relay** is a pane program, so the daemon still owns every child process and never sees the brain's traffic ([D89](decisions.md)).
 
 ## Browser boundary
 

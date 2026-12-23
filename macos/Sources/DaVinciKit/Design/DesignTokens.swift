@@ -768,46 +768,6 @@ public enum DesignTokens {
         public static let matchBorderWidth: CGFloat = 0.5
     }
 
-    // MARK: Ask
-
-    /// Ask panel's own timing. P20.2 owns this enum; P20.5 reads it too.
-    public enum Ask {
-        /// A talk-key press shorter than this opens typed Ask; a longer press talks.
-        public static let tapThreshold: TimeInterval = 0.25
-        /// How long a partial transcript holds still before a speculative turn starts.
-        public static let partialSettle: TimeInterval = 0.35
-        /// The non-activating glass capsule at the pointer: the typed field and
-        /// the live transcript beside the voice level meter.
-        public static let capsuleWidth: CGFloat = 340
-        public static let capsuleHeight: CGFloat = 48
-        public static let capsulePadding: CGFloat = Space.l
-        public static let capsuleSpacing: CGFloat = Space.s
-        /// How far the capsule sits from the pointer tip and the screen edge.
-        public static let pointerGap: CGFloat = Space.m
-        public static let screenInset: CGFloat = Space.m
-        /// How often the capsule follows the person's pointer while the key is held.
-        public static let pointerFollowInterval: TimeInterval = 1.0 / 30.0
-        /// The voice level meter: an `NSLevelIndicator` spanning this range.
-        public static let levelWidth: CGFloat = 56
-        public static let levelMinValue: Double = 0
-        public static let levelMaxValue: Double = 1
-        /// First-run cards at the pointer, composed from system glass and buttons.
-        public static let cardWidth: CGFloat = 380
-        public static let cardPadding: CGFloat = Space.xl
-        public static let cardSpacing: CGFloat = Space.l
-        public static let cardButtonSpacing: CGFloat = Space.m
-        public static let cardCornerRadius: CGFloat = Radius.overlay
-        /// The menu-bar status item's waveform glyph size.
-        public static let statusSymbol: CGFloat = 14
-        /// How many recent runs the status item menu keeps.
-        public static let recentRunsLimit = 5
-        /// The microphone level below which the capsule reads as silence.
-        public static let levelFloor: Float = 0.005
-        /// The searchable model picker sheet's width and list height.
-        public static let modelSheetWidth: CGFloat = 420
-        public static let modelSheetHeight: CGFloat = 300
-    }
-
     // MARK: Toast
 
     public enum Toast {
@@ -1240,65 +1200,6 @@ public enum DesignTokens {
         }
     }
 
-    // MARK: Companion
-
-    /// The companion pointer and its bubble. P21.5 owns this enum.
-    public enum Companion {
-        /// Base time a bubble stays visible before it fades.
-        public static let bubbleBase: TimeInterval = 3
-        /// Extra time per word in the bubble.
-        public static let bubblePerWord: TimeInterval = 0.04
-        /// The pointer SF Symbol's point size.
-        public static let pointerSize: CGFloat = 22
-        /// How far the symbol's tip sits inside its image box.
-        public static let pointerTipInset: CGFloat = 2
-        /// The pointer's system shadow, applied on its layer.
-        public static let pointerShadowOpacity: Float = 0.18
-        public static let pointerShadowRadius: CGFloat = 4
-        public static let pointerShadowOffset: CGSize = CGSize(width: 0, height: -1)
-        /// The label capsule's fixed minimum height and padding.
-        public static let capsuleHeight: CGFloat = 28
-        public static let capsulePaddingX: CGFloat = 10
-        public static let capsulePaddingY: CGFloat = 5
-        /// The widest a label capsule or say bubble grows before wrapping.
-        public static let capsuleMaxWidth: CGFloat = 260
-        public static let bubbleMaxWidth: CGFloat = 280
-        /// Distance from the pointer tip to the capsule beside it.
-        public static let pointerToCapsule: CGFloat = 8
-        /// Time between revealed words in a say bubble.
-        public static let bubbleWordInterval: TimeInterval = 0.05
-        /// Flight duration bounds; distance interpolates between them.
-        public static let flightMin: TimeInterval = 0.25
-        public static let flightMax: TimeInterval = 0.40
-        /// Distance over which the flight reaches its longest time.
-        public static let flightDistance: CGFloat = 700
-        /// Height of the gentle flight arc.
-        public static let flightArc: CGFloat = 24
-        /// Fast speed halves the flight.
-        public static let flightFastFactor: Double = 0.5
-        /// The path is sampled at about the display's frame interval.
-        public static let flightInterval: TimeInterval = 1.0 / 60.0
-        /// Marks fade after this many seconds unless pinned.
-        public static let markFade: TimeInterval = 3
-        /// Quiet mark stroke, corner, fill and geometry tokens.
-        public static let markLineWidth: CGFloat = 2
-        /// Increase Contrast widens the quiet marks and ripple.
-        public static let markLineWidthIncreaseContrast: CGFloat = 3
-        public static let markCornerRadius: CGFloat = 6
-        public static let markFillOpacity: CGFloat = 0.14
-        public static let pointRadius: CGFloat = 6
-        public static let pointRingRadius: CGFloat = 12
-        public static let stepBadgeRadius: CGFloat = 10
-        public static let arrowHead: CGFloat = 10
-        /// The click ripple expands from rippleStartScale to a rippleSize ring.
-        public static let rippleSize: CGFloat = 40
-        public static let rippleLineWidth: CGFloat = 2
-        public static let rippleDuration: TimeInterval = 0.32
-        public static let rippleStartScale: CGFloat = 0.25
-        /// The system shadow colour resolves from the appearance.
-        public static var pointerShadowColor: NSColor { .shadowColor }
-    }
-
     // MARK: Settings — Terminal
 
     /// The Terminal pane's measured layout. The four typography columns are
@@ -1434,85 +1335,6 @@ public enum DesignTokens {
         public static let volumeMarks: Int = 10
         public static let volumeSliderWidth: CGFloat = 150
         public static let volumeSliderHeight: CGFloat = 24
-    }
-
-    // MARK: Answer cards
-
-    /// Answer card sizing and dwell. P21.7 owns this enum.
-    public enum AskCard {
-        /// Card geometry and type scale for answer and confirmation cards.
-        public static let width: CGFloat = 380
-        public static let confirmationWidth: CGFloat = 320
-        public static let maxTextHeight: CGFloat = 260
-        public static let minTextHeight: CGFloat = 44
-        public static let padding: CGFloat = Space.xl
-        public static let textInset: CGFloat = Space.s
-        public static let spacing: CGFloat = Space.l
-        public static let buttonSpacing: CGFloat = Space.m
-        public static let anchorGap: CGFloat = Space.m
-        public static let screenInset: CGFloat = Space.m
-        public static let cornerRadius: CGFloat = Radius.overlay
-        public static let lineSpacing: CGFloat = 2
-        public static let paragraphSpacing: CGFloat = Space.m
-        /// How often marks read the target window's Accessibility frame while
-        /// any mark exists.
-        public static let markFollowInterval: TimeInterval = 0.25
-        /// The maximum wait for one Accessibility window-frame read.
-        public static let windowFrameTimeout: Float = 0.15
-        /// Length of an arrow mark that has no end point.
-        public static let arrowDefaultLength: CGFloat = 48
-        /// Text-size scales for `ask.answer.textSize` and `edit size=`.
-        public static let smallScale: CGFloat = 0.875
-        public static let regularScale: CGFloat = 1
-        public static let largeScale: CGFloat = 1.175
-        public static let xlargeScale: CGFloat = 1.35
-        /// Markdown heading and inline-code scales, relative to the chosen size.
-        public static let headingScale1: CGFloat = 1.5
-        public static let headingScale2: CGFloat = 1.3
-        public static let headingScale3: CGFloat = 1.15
-        public static let codeScale: CGFloat = 0.92
-
-        public static func scale(for size: String?) -> CGFloat {
-            switch size?.lowercased() {
-            case "small": return smallScale
-            case "large": return largeScale
-            case "xlarge": return xlargeScale
-            default: return regularScale
-            }
-        }
-
-        public static func headingScale(level: Int) -> CGFloat {
-            switch level {
-            case 1: return headingScale1
-            case 2: return headingScale2
-            default: return headingScale3
-            }
-        }
-
-        public static func font(
-            for size: String?,
-            bold: Bool = false,
-            italic: Bool = false,
-            mono: Bool = false,
-            extraScale: CGFloat = 1
-        ) -> NSFont {
-            let base = Font.body
-            let pointSize = max(1, base.pointSize * scale(for: size) * extraScale)
-            if mono {
-                return NSFont.monospacedSystemFont(ofSize: pointSize, weight: bold ? .semibold : .regular)
-            }
-            var symbolic: NSFontDescriptor.SymbolicTraits = []
-            if bold { symbolic.insert(.bold) }
-            if italic { symbolic.insert(.italic) }
-            let traits: [NSFontDescriptor.TraitKey: Any] = [
-                .weight: bold ? NSFont.Weight.semibold : NSFont.Weight.regular,
-            ]
-            var descriptor = base.fontDescriptor.addingAttributes([.traits: traits])
-            if !symbolic.isEmpty {
-                descriptor = descriptor.withSymbolicTraits(symbolic)
-            }
-            return NSFont(descriptor: descriptor, size: pointSize) ?? base
-        }
     }
 
     // MARK: Helpers

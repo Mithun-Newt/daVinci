@@ -42,7 +42,7 @@ public extension ShortcutAction {
     var effect: AgentEffect {
         switch self {
         // Free navigation, focus and layout.
-        case .about, .checkForUpdates, .settings, .commandPalette, .ask, .showMainWindow,
+        case .about, .checkForUpdates, .settings, .commandPalette, .showMainWindow,
              .hide, .hideOthers, .showAll,
              .minimizeWindow, .zoomWindow, .toggleFullScreen, .bringAllToFront,
              .nextWindow, .previousWindow, .minimizeAllWindows,
@@ -56,7 +56,7 @@ public extension ShortcutAction {
              .increaseFontSize, .decreaseFontSize, .resetFontSize,
              .selectAll, .scrollToTop, .scrollToBottom, .scrollPageUp, .scrollPageDown,
              .settingsServer, .settingsGeneral, .settingsInterface, .settingsTerminal,
-             .settingsShortcuts, .settingsNotifications, .settingsAsk, .agentsSettings,
+             .settingsShortcuts, .settingsNotifications, .agentsSettings,
              .settingsRemoteHosts, .settingsDeveloper,
              .help, .keyboardShortcuts, .diagnostics:
             .view

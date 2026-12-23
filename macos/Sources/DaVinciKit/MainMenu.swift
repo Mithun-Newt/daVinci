@@ -140,14 +140,6 @@ public enum MainMenuBuilder {
         #endif
         addCommand(
             to: menu,
-            title: "Ask daVinci\u{2026}",
-            command: .ask,
-            shortcut: .ask,
-            symbol: "waveform",
-            target: commandTarget
-        )
-        addCommand(
-            to: menu,
             title: "Agents Settings\u{2026}",
             command: .agentsSettings,
             shortcut: .agentsSettings,

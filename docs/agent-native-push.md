@@ -2,6 +2,8 @@
 
 This page is the execution plan for [Milestone F](phases.md#milestone-f-agent-native). It ships the agent-native preview in one push of at most six hours of wall time: agent control of daVinci (P19), Ask daVinci (P20) and your whole Mac (P21). [Agents](agents.md) is the design; this page is how it gets built.
 
+**Update (owner, 2026-12-23).** P20 and P21 are withdrawn ([D104](decisions.md)); only P19 (agent control) ships. The removed sections stay here as history.
+
 Nothing here is started until the owner approves it. Execution then follows it as written.
 
 ## Contents
@@ -29,8 +31,8 @@ The push ships a **preview** for daVinci's agent features. It's labelled Preview
 | Agents drive daVinci | Every menu action, shortcut and setting through the app endpoint, the CLI and `davinci mcp`. Panes, input, reading, waiting, browser panes. | `pane.image`, `ui.find`, `events.subscribe` stretch goals of P19.10; App Intents wrappers. |
 | Agents run agents | Spawn Claude Code, Codex, opencode or any command in a split, tab or window, optionally in a new git worktree; message them; read their replies; list them. | Structured agent-to-agent channels. |
 | Skill | `skills/davinci/SKILL.md`, MCP server instructions, `davinci setup claude\|codex\|opencode`. | Skills for more harnesses. |
-| Ask daVinci | Tap to type or hold to talk, at the pointer. Instant commands with no model, and full control of what Ask shows. Brains: the person's ChatGPT plan through their own signed-in Codex, Claude through their own Claude Code, an OpenAI or Anthropic key, any OpenAI-compatible provider or router (OpenRouter and others) with a key, or a local server. Voice: Apple on this Mac (default), a local speech server, or cloud speech with a key. Live mode with a realtime API key, opt-in. Native first-run cards and Settings › Ask daVinci. | In-app speech model downloads, a decision model, opencode as a brain. |
-| Whole Mac | Background mode: the target app's Accessibility elements (press, set value, focus, type) and app-targeted keys and clicks. Drive mode behind an opt-in. Screen frames of the target app, change-gated. The companion pointer with its bubble, answer cards, and marks (box, arrow, numbered step, note, highlight) that can be restyled by voice. Esc twice stops everything. A rule-based safety gate. | A decision model, per-app notes, multiple displays, Windows and Linux. |
+| Ask daVinci (withdrawn) | Tap to type or hold to talk, at the pointer. Instant commands with no model, and full control of what Ask shows. Brains: the person's ChatGPT plan through their own signed-in Codex, Claude through their own Claude Code, an OpenAI or Anthropic key, any OpenAI-compatible provider or router (OpenRouter and others) with a key, or a local server. Voice: Apple on this Mac (default), a local speech server, or cloud speech with a key. Live mode with a realtime API key, opt-in. Native first-run cards and Settings › Ask daVinci. | In-app speech model downloads, a decision model, opencode as a brain. |
+| Whole Mac (withdrawn) | Background mode: the target app's Accessibility elements (press, set value, focus, type) and app-targeted keys and clicks. Drive mode behind an opt-in. Screen frames of the target app, change-gated. The companion pointer with its bubble, answer cards, and marks (box, arrow, numbered step, note, highlight) that can be restyled by voice. Esc twice stops everything. A rule-based safety gate. | A decision model, per-app notes, multiple displays, Windows and Linux. |
 
 **Done** for the preview means:
 - each task's tests pass in `scripts/check`, and CI is green;
@@ -145,20 +147,20 @@ Wave, owner machine, owned paths and the input each task codes against. Effort i
 | P19.8 | Consent, activity, Stop | 2 | A | merged P19.1 | `Agent/Consent/`, `Agent/Activity/` |
 | P19.9 | Parity gate and 20-step MCP proof | 2 | local | merged P19.2–P19.5 | `macos/Sources/DaVinciTest/AgentParityChecks.swift`, `scripts/agent-proof` |
 | P19.10 | `ui.find`, `pane.image`, `events.subscribe` (stretch) | 2 | A | merged P19.1 | `Agent/Extras/` |
-| P20.1 | Instant commands | 1 | A | catalog interface | `Agent/Ask/Instant/` |
-| P20.2 | Ask UI at the pointer, talk key, first run, Settings › Ask daVinci | 1 | A | `AskSession`, `SpeechEngine`, `AskSurfaces` | `Agent/Ask/Panel/`, `Agent/Ask/Onboarding/`, `Settings/SettingsAskPane.swift` |
-| P20.3 | Brain relay and Codex client | 1 | local | `BrainTransport`, `app-endpoint.zig` | `src/cli/brain.zig`, `Agent/Ask/Brain/Codex/` |
-| P20.4 | API-key and local providers | 1 | A | `BrainProvider` | `Agent/Ask/Brain/HTTP/`, `Agent/Ask/Brain/Keychain.swift` |
-| P20.5 | Ask loop | 2 | A | merged P20.1–P20.4, P21.1 | `Agent/Ask/Loop/` |
-| P20.6 | Live mode (opt-in, API key) | 2 | A | merged P20.5, P21.4 | `Agent/Ask/Live/` |
-| P20.7 | Voice engines | 1 | A | `SpeechEngine` | `Agent/Ask/Speech/` |
-| P21.1 | Step grammar and gate | 1 | B | this page | `Agent/Steps/` |
-| P21.2 | Element table and Accessibility actions | 1 | B | `ElementTable`, `StepExecutor` | `Agent/Mac/Elements/` |
-| P21.3 | Events, keys, Drive, Stop | 1 | B | `StepExecutor` | `Agent/Mac/Events/`, `Agent/Mac/Stop/` |
-| P21.4 | Seeing and permissions | 1 | B | `FrameSource` | `Agent/Mac/Capture/`, `Agent/Mac/Permissions/` |
-| P21.5 | Companion | 1 | B | `Companion` | `Agent/Mac/Companion/` |
-| P21.6 | Whole-Mac loop and fixture scenarios | 2 | B | merged P21.1–P21.5, P20.5 | `Agent/Mac/Loop/`, `macos/Sources/FixtureApp/` |
-| P21.7 | Answers and marks | 1 | B | `AskSurfaces`, `Companion` | `Agent/Mac/Answers/`, `Agent/Mac/Marks/` |
+| P20.1 | Instant commands (withdrawn) | 1 | A | catalog interface | `Agent/Ask/Instant/` |
+| P20.2 | Ask UI at the pointer, talk key, first run, Settings › Ask daVinci (withdrawn) | 1 | A | `AskSession`, `SpeechEngine`, `AskSurfaces` | `Agent/Ask/Panel/`, `Agent/Ask/Onboarding/`, `Settings/SettingsAskPane.swift` |
+| P20.3 | Brain relay and Codex client (withdrawn) | 1 | local | `BrainTransport`, `app-endpoint.zig` | `src/cli/brain.zig`, `Agent/Ask/Brain/Codex/` |
+| P20.4 | API-key and local providers (withdrawn) | 1 | A | `BrainProvider` | `Agent/Ask/Brain/HTTP/`, `Agent/Ask/Brain/Keychain.swift` |
+| P20.5 | Ask loop (withdrawn) | 2 | A | merged P20.1–P20.4, P21.1 | `Agent/Ask/Loop/` |
+| P20.6 | Live mode (opt-in, API key) (withdrawn) | 2 | A | merged P20.5, P21.4 | `Agent/Ask/Live/` |
+| P20.7 | Voice engines (withdrawn) | 1 | A | `SpeechEngine` | `Agent/Ask/Speech/` |
+| P21.1 | Step grammar and gate (withdrawn) | 1 | B | this page | `Agent/Steps/` |
+| P21.2 | Element table and Accessibility actions (withdrawn) | 1 | B | `ElementTable`, `StepExecutor` | `Agent/Mac/Elements/` |
+| P21.3 | Events, keys, Drive, Stop (withdrawn) | 1 | B | `StepExecutor` | `Agent/Mac/Events/`, `Agent/Mac/Stop/` |
+| P21.4 | Seeing and permissions (withdrawn) | 1 | B | `FrameSource` | `Agent/Mac/Capture/`, `Agent/Mac/Permissions/` |
+| P21.5 | Companion (withdrawn) | 1 | B | `Companion` | `Agent/Mac/Companion/` |
+| P21.6 | Whole-Mac loop and fixture scenarios (withdrawn) | 2 | B | merged P21.1–P21.5, P20.5 | `Agent/Mac/Loop/`, `macos/Sources/FixtureApp/` |
+| P21.7 | Answers and marks (withdrawn) | 1 | B | `AskSurfaces`, `Companion` | `Agent/Mac/Answers/`, `Agent/Mac/Marks/` |
 | F.1, F.2 | Fixers | 3 | any | the owner's findings | assigned at T+4:00 |
 
 All Swift paths are under `macos/Sources/DaVinciKit/` unless noted.
@@ -392,7 +394,7 @@ davinci worktree list | remove <path|branch> [--force]
 
 Each is cut first if wave 2 runs late.
 
-### P20.1 Instant commands
+### P20.1 Instant commands (withdrawn)
 
 **What.** Requests that need no model.
 
@@ -412,7 +414,7 @@ Each is cut first if wave 2 runs late.
 
 **Update (owner, 2026-12-21): full control of what Ask shows.** The table also gets the surface phrases, run against the card or mark under the pointer, else the newest one, through `AskSurfaces` (skeleton): "bigger", "smaller", "close that", "pin that", "copy that", "insert it", "make it <colour>", "move it left|right|up|down", "clear everything". Colour words come from `AskSurfaces.colorNames`, which lists the system colours, not a list in this task. Settings defaults ("always show answers bigger", "make your pointer orange") are ordinary config phrases from the schema.
 
-### P20.2 Ask panel, talk key, speech, Settings › Ask
+### P20.2 Ask panel, talk key, speech, Settings › Ask (withdrawn)
 
 **What.** The person's side of Ask.
 
@@ -462,7 +464,7 @@ Each is cut first if wave 2 runs late.
   Light and dark captures of every group and every card are in the PR, and design-lint passes.
 - **Speech moves to P20.7.** This task calls `SpeechEngine` from the skeleton and owns no engine code.
 
-### P20.3 Brain relay and Codex client
+### P20.3 Brain relay and Codex client (withdrawn)
 
 **What.** The ChatGPT plan route, using the person's installed, signed-in Codex. daVinci never reads or stores the person's token ([D89](decisions.md)).
 
@@ -493,7 +495,7 @@ Each is cut first if wave 2 runs late.
 - **Effort.** `ask.thinking` Fast maps to the lowest effort the generated schema offers, Balanced to medium.
 - **Stretch: opencode as a brain** through the person's own opencode server mode, detected from `opencode --help` on this Mac, with the same lock-down rules. Skip it if the interface isn't clear.
 
-### P20.4 API-key and local providers
+### P20.4 API-key and local providers (withdrawn)
 
 **What.** `BrainProvider`s over HTTPS from the app.
 
@@ -517,7 +519,7 @@ Each is cut first if wave 2 runs late.
 - **Cache-friendly prompts.** The fixed instructions and the step grammar come first and never change between turns; the catalog next; the per-turn state last. Mark the fixed prefix with Anthropic's `cache_control`; OpenAI caches it by itself.
 - **Warm connections.** One `URLSession` per provider, reused; `warm()` lists models when Ask is enabled so TLS is up before the first request.
 
-### P20.5 Ask loop
+### P20.5 Ask loop (withdrawn)
 
 **What.** One `AskSession` that ties it together.
 
@@ -544,7 +546,7 @@ Each is cut first if wave 2 runs late.
 - **Clocks.** Each run appends key-up, first feedback, first action and done times (no text) to a bounded local JSONL, and `davinci ask stats` (help already in the skeleton) prints p50/p95 per route. The PR records them for the instant, ChatGPT-plan and API-key routes.
 - **Stretch: standing runs.** A `wait` step (a time, or wake on a pane or message event) lets a run continue while the person is away, until Esc twice or Stop. The status item shows "Running". Tasks are taken only from the person's own chat, risky steps need a reply code, and updates carry status only.
 
-### P20.6 Live mode (opt-in, API key)
+### P20.6 Live mode (opt-in, API key) (withdrawn)
 
 **What.** One realtime model hears the person and sees the screen, and acts while they are still talking. It is a `BrainProvider` like the others, so its steps go through the same parser, gate, executor and companion.
 
@@ -561,7 +563,7 @@ Each is cut first if wave 2 runs late.
 - Recorded-session tests replay a captured event stream for each backend (connect, a tool call, barge-in, a dropped socket).
 - A real run with a key, if the worker has one, is recorded in the PR; otherwise the PR says it wasn't run.
 
-### P20.7 Voice engines
+### P20.7 Voice engines (withdrawn)
 
 **What.** Speech to text behind one `SpeechEngine` protocol (skeleton), streaming partial words.
 
@@ -577,7 +579,7 @@ Each is cut first if wave 2 runs late.
 - A WAV fixture streams through each engine (the server ones against a local stub) with partials in order.
 - Word errors on the 30-command fixture set are recorded in the PR as a measurement.
 
-### P21.1 Step grammar and gate
+### P21.1 Step grammar and gate (withdrawn)
 
 **What.** The typed step language ([agents](agents.md#steps)) and the rule-based gate. Pure Swift with no AppKit.
 
@@ -617,7 +619,7 @@ move @id #N|X Y   pin @id   erase @id   clear
 
 Any show line takes an optional `@id`. Colours are names of system colours from `AskSurfaces.colorNames`; sizes map to type tokens. Text ≤ 4,000 characters for `answer`, ≤ 200 for `say` and `note`.
 
-### P21.2 Element table and Accessibility actions
+### P21.2 Element table and Accessibility actions (withdrawn)
 
 **What.** Read the target app as numbered elements, and act on them.
 
@@ -640,7 +642,7 @@ Any show line takes an optional `@id`. Colours are names of system colours from 
 - Each action works.
 - A secure field's value never appears in any output, by test.
 
-### P21.3 Events, keys, Drive, Stop
+### P21.3 Events, keys, Drive, Stop (withdrawn)
 
 **What.** Input to one app, the real pointer behind an opt-in, and the stop switch.
 
@@ -659,7 +661,7 @@ Any show line takes an optional `@id`. Colours are names of system colours from 
 - An unmarked event trips the stop within one event.
 - Esc twice stops a running step within 100 ms.
 
-### P21.4 Seeing and permissions
+### P21.4 Seeing and permissions (withdrawn)
 
 **What.** Frames only when needed, and the permissions page.
 
@@ -679,7 +681,7 @@ Any show line takes an optional `@id`. Colours are names of system colours from 
 - A change is ready in ≤ 25 ms p95.
 - The companion and the Ask panel never appear in a frame, by test.
 
-### P21.5 Companion
+### P21.5 Companion (withdrawn)
 
 **What.** The visible pointer that shows where daVinci is about to act.
 
@@ -706,7 +708,7 @@ Any show line takes an optional `@id`. Colours are names of system colours from 
 - **Speed.** `ask.companion.speed` Fast halves the flight; Off appears at the target. The flight starts while the gate decides.
 - **Appearance.** `ask.companion.color` (system colours, default accent).
 
-### P21.6 Whole-Mac loop and fixture scenarios
+### P21.6 Whole-Mac loop and fixture scenarios (withdrawn)
 
 **What.** Ask acting in other apps, end to end.
 
@@ -733,7 +735,7 @@ Any show line takes an optional `@id`. Colours are names of system colours from 
 - The scenarios pass in CI, on a window server.
 - A real run on the owner's ChatGPT plan completes "open TextEdit and write hello", recorded in the PR.
 
-### P21.7 Answers and marks
+### P21.7 Answers and marks (withdrawn)
 
 **What.** How Ask writes and draws on screen: answer cards, marks and confirmation cards, and changing them afterwards.
 

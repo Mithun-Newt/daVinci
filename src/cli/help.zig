@@ -63,8 +63,6 @@ pub const agents_text =
     \\                                          git worktrees, each opened in a pane
     \\  setup claude|codex|opencode [--apply] [--force]
     \\                                          add daVinci's MCP server and skill to a harness
-    \\  brain --provider codex                  the Ask brain relay (started by the app)
-    \\  ask stats [--json]                      Ask timing statistics
     \\
     \\Options:
     \\  --json                                  Machine-readable output
@@ -78,7 +76,7 @@ pub fn writeAgents(writer: *std.Io.Writer) !void {
 test "agents help lists the new commands" {
     for ([_][]const u8{
         "state",    "actions", "action", "config", "mcp", "agent",
-        "worktree", "setup",   "brain",  "ask",
+        "worktree", "setup",
     }) |name| {
         try std.testing.expect(std.mem.indexOf(u8, agents_text, name) != null);
     }

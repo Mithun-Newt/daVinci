@@ -33,84 +33,6 @@ public enum PaneMaterial: String, CaseIterable, Sendable {
     case paper
 }
 
-/// How far Ask may act outside daVinci. Off keeps Ask inside daVinci;
-/// Background sends input to other apps; Drive moves the real pointer.
-public enum AskWholeMacMode: String, CaseIterable, Sendable {
-    case off
-    case background
-    case drive
-}
-
-/// Every `ask.*` key. P20.2 and P20.5 read these through the config store.
-public struct AskConfig: Equatable, Sendable {
-    public var enabled: Bool
-    public var brain: String
-    public var model: String
-    public var talkKey: String
-    public var wholeMac: AskWholeMacMode
-    public var showSteps: Bool
-    public var onboarded: Bool
-    public var baseURL: String
-    public var thinking: String
-    public var voiceEngine: String
-    public var voiceLanguage: String
-    public var voiceServerURL: String
-    public var speakReplies: Bool
-    public var liveEnabled: Bool
-    public var liveProvider: String
-    public var liveModel: String
-    public var answerTextSize: String
-    public var companionColor: String
-    public var companionSpeed: String
-    public var bubbleDwell: Double
-
-    public init(
-        enabled: Bool = true,
-        brain: String = "",
-        model: String = "",
-        talkKey: String = "ctrl+option+space",
-        wholeMac: AskWholeMacMode = .off,
-        showSteps: Bool = false,
-        onboarded: Bool = false,
-        baseURL: String = "",
-        thinking: String = "",
-        voiceEngine: String = "",
-        voiceLanguage: String = "",
-        voiceServerURL: String = "",
-        speakReplies: Bool = false,
-        liveEnabled: Bool = false,
-        liveProvider: String = "",
-        liveModel: String = "",
-        answerTextSize: String = "",
-        companionColor: String = "",
-        companionSpeed: String = "",
-        bubbleDwell: Double = 0
-    ) {
-        self.enabled = enabled
-        self.brain = brain
-        self.model = model
-        self.talkKey = talkKey
-        self.wholeMac = wholeMac
-        self.showSteps = showSteps
-        self.onboarded = onboarded
-        self.baseURL = baseURL
-        self.thinking = thinking
-        self.voiceEngine = voiceEngine
-        self.voiceLanguage = voiceLanguage
-        self.voiceServerURL = voiceServerURL
-        self.speakReplies = speakReplies
-        self.liveEnabled = liveEnabled
-        self.liveProvider = liveProvider
-        self.liveModel = liveModel
-        self.answerTextSize = answerTextSize
-        self.companionColor = companionColor
-        self.companionSpeed = companionSpeed
-        self.bubbleDwell = bubbleDwell
-    }
-
-    public static let `default` = AskConfig()
-}
-
 /// When a pane shows its header controls. `focused` shows them on the focused
 /// pane and while the pointer is over any pane; `always` shows them on every
 /// pane.
@@ -207,7 +129,6 @@ public struct AppConfig: Equatable, Sendable {
     public var notifications: NotificationPreferences
     public var shortcuts: ShortcutRegistry
     public var agentEndpoint: Bool
-    public var ask: AskConfig
     public var agentCommands: [String: String]
 
     /// The old boolean spelling of `terminal.cursor.blink`: true is Normal
@@ -260,7 +181,6 @@ public struct AppConfig: Equatable, Sendable {
         notifications: .default,
         shortcuts: .defaults,
         agentEndpoint: true,
-        ask: .default,
         agentCommands: [
             "claude": "claude {task}",
             "codex": "codex {task}",
@@ -302,7 +222,6 @@ public struct AppConfig: Equatable, Sendable {
         notifications: NotificationPreferences = .default,
         shortcuts: ShortcutRegistry = .defaults,
         agentEndpoint: Bool = true,
-        ask: AskConfig = .default,
         agentCommands: [String: String] = [
             "claude": "claude {task}",
             "codex": "codex {task}",
@@ -342,7 +261,6 @@ public struct AppConfig: Equatable, Sendable {
         self.notifications = notifications
         self.shortcuts = shortcuts
         self.agentEndpoint = agentEndpoint
-        self.ask = ask
         self.agentCommands = agentCommands
     }
 }

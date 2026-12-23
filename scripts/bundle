@@ -270,8 +270,7 @@ plist="$bundle/Contents/Info.plist"
   # capture only after a site request. Location is deliberately absent because
   # WebKit offers no public per-site geolocation callback (P12.3).
   printf '\t<key>NSCameraUsageDescription</key><string>daVinci uses the camera only when you allow it for a site in a browser pane.</string>\n'
-  printf '\t<key>NSMicrophoneUsageDescription</key><string>daVinci uses the microphone only while you hold the Ask talk key, or for a site you allow in a browser pane.</string>\n'
-  printf '\t<key>NSSpeechRecognitionUsageDescription</key><string>daVinci hears your Ask requests and recognizes them on this Mac.</string>\n'
+  printf '\t<key>NSMicrophoneUsageDescription</key><string>daVinci uses the microphone only for a site you allow in a browser pane.</string>\n'
   printf '\t<key>NSDesktopFolderUsageDescription</key><string>daVinci needs access to your Desktop only when a terminal or browser pane asks for files there.</string>\n'
   printf '\t<key>NSDocumentsFolderUsageDescription</key><string>daVinci needs access to your Documents folder only when a terminal or browser pane asks for files there.</string>\n'
   printf '\t<key>NSDownloadsFolderUsageDescription</key><string>daVinci needs access to your Downloads folder only when a terminal or browser pane asks for files there.</string>\n'

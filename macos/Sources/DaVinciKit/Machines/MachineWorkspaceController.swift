@@ -127,7 +127,6 @@ public final class MachineWorkspaceController: NSObject, FinderSource {
     public func sessions(for machine: MachineID) -> [MachineSessionSummary] {
         (windows[machine] ?? []).flatMap { window -> [MachineSessionSummary] in
             guard !connecting.contains(ObjectIdentifier(window)) else { return [] }
-            guard window.title != AskBrain.windowTitle else { return [] }
             guard let windowID = bindings[ObjectIdentifier(window)]?.window else { return [] }
             if let session = session(for: window), !session.sessionNames.isEmpty {
                 let selected = session.selectedTabIndex
@@ -452,13 +451,6 @@ public final class MachineWorkspaceController: NSObject, FinderSource {
         case let .runCommand(name):
             guard let action = ShortcutAction(rawValue: name) else { return false }
             switch action {
-            case .ask:
-                AskSession.shared.openTyped()
-                return true
-            case .settingsAsk:
-                guard let openSettings else { return false }
-                openSettings(SettingsPane.ask.rawValue)
-                return true
             case .agentsSettings:
                 guard let openSettings else { return false }
                 openSettings(SettingsPane.agents.rawValue)

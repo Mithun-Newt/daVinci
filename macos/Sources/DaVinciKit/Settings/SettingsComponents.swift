@@ -229,7 +229,7 @@ struct SettingsPathRow: View {
     let title: String
     let path: String
     let copyLabel: String
-    /// Ask aligns every trailing control to the row edge; other pages keep
+    /// A row aligns every trailing control to the row edge; other pages keep
     /// their measured centred copy capsule.
     var alignsCopyTrailing = false
 

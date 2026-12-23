@@ -298,7 +298,7 @@ glyph, as macOS's own settings icons do.
 |---|---|---|
 | `Color.settingsSelection` | `NSColor.unemphasizedSelectedContentBackgroundColor` | the selected Settings row; quiet grey, never accent blue |
 | `Color.settingsTileGreen` | `NSColor.systemGreen` | the Agents family and a Settings activity state |
-| `Color.settingsTileOrange` | `NSColor.systemOrange` | the Ask daVinci family and a Settings activity state |
+| `Color.settingsTileOrange` | `NSColor.systemOrange` | the Interface tile art's third window dot |
 | `Color.settingsTileGrey` | `systemGray` blended 11 % toward black | the neutral General and Shortcuts family, deep enough for the measured tile ramp |
 | `Color.settingsTileDark` | `NSColor(white: 0.13)` | the graphite Terminal family |
 | `Color.settingsTileBlue` | `NSColor.systemBlue` | the Remote Hosts and Developer family |
@@ -530,9 +530,9 @@ carries the window split, the Terminal tile the `apple.terminal` outline with
 its light prompt on the dark screen, and the Developer tile the hammer in
 blue. The grey General and Shortcuts tiles, the blue Remote Hosts tile, the
 indigo Interface tile, the graphite Terminal tile, the red Notifications tile,
-the orange Ask daVinci tile with the `waveform` symbol, the green Agents tile
-with the `person.2.wave.2` symbol and the blue Developer tile complete the set.
-Both new pages open on a single Preview card until their tasks fill them in.
+the green Agents tile with the `person.2.wave.2` symbol and the blue Developer
+tile complete the set. The Agents page opens on a single Preview card until its
+task fills it in.
 
 Every bordered button and every hover affordance in Settings is a capsule or
 a circle, set once by the root's capsule border shape. A navigation row is
@@ -920,166 +920,6 @@ panel, the field capsule and the selected row stay concentric.
 | `Find.matchRadius` | 5 | a match highlight's corner radius, clamped to half its height |
 | `Find.matchBorderWidth` | 0.5 | a match outline's thickness |
 
-### Ask
-
-Tokens `DesignTokens.Ask` (P20.2) for the Ask talk key and partial speech.
-
-| Token | Value | Use |
-|---|---|---|
-| `Ask.tapThreshold` | 0.25 s | a talk-key press shorter than this opens typed Ask; a longer press talks |
-| `Ask.partialSettle` | 0.35 s | how long a partial transcript holds still before a speculative turn starts |
-| `Ask.capsuleWidth` | 340 | the glass capsule's width at the pointer |
-| `Ask.capsuleHeight` | 48 | the glass capsule's height; its corner radius is half this |
-| `Ask.capsulePadding` | `Space.l` (12) | capsule content inset |
-| `Ask.capsuleSpacing` | `Space.s` (6) | gap between the level meter and the transcript or field |
-| `Ask.pointerGap` | `Space.m` (8) | gap from the pointer tip to the capsule |
-| `Ask.screenInset` | `Space.m` (8) | minimum margin inside the pointer screen's visible frame |
-| `Ask.pointerFollowInterval` | 1/30 s | how often the capsule follows the pointer while the key is held |
-| `Ask.levelWidth` | 56 | voice level meter width |
-| `Ask.levelMinValue` | 0 | voice level meter minimum |
-| `Ask.levelMaxValue` | 1 | voice level meter maximum |
-| `Ask.cardWidth` | 380 | first-run card width |
-| `Ask.cardPadding` | `Space.xl` (16) | first-run card content inset |
-| `Ask.cardSpacing` | `Space.l` (12) | first-run card row gap |
-| `Ask.cardButtonSpacing` | `Space.m` (8) | gap between native card buttons |
-| `Ask.cardCornerRadius` | `Radius.overlay` (12) | first-run card glass corner |
-| `Ask.statusSymbol` | 14 | menu-bar status item glyph point size |
-| `Ask.recentRunsLimit` | 5 | recent runs kept in the status item menu |
-| `Ask.levelFloor` | 0.005 | microphone level below which the meter reads as silence |
-| `Ask.modelSheetWidth` | 420 | the searchable model picker sheet's width |
-| `Ask.modelSheetHeight` | 300 | the model list's minimum height in the sheet |
-
-The Ask surfaces are pointer-first. **Listening and typed Ask** are one
-borderless, non-activating glass capsule (`GlassSurface.makePanel`, tokens
-only, `sharingType = .none`) beside the person's own pointer, excluded from
-capture. Listening shows an `NSLevelIndicator` (continuous capacity, values
-`Ask.levelMinValue`…`Ask.levelMaxValue`) and the live transcript as a label;
-the capsule follows the pointer every `Ask.pointerFollowInterval`. A talk-key
-tap shorter than `Ask.tapThreshold` opens the same capsule with an `NSTextField`
-(Return submits, Esc closes). **Steps and Stop** live in an `NSStatusItem` with
-the `waveform` SF Symbol (`waveform.circle.fill` while busy): its menu lists the
-current run's steps with result symbols, Stop (Esc twice also stops from any
-app), recent runs and `Ask daVinci Settings…`. **First-run cards** are
-`GlassSurface` panels at the pointer built from native labels and `NSButton`s
-with Return and Esc equivalents, at `Ask.cardWidth`, `Ask.cardPadding`,
-`Ask.cardSpacing` and `Ask.cardCornerRadius`. Confirmations are P21.7's fixed
-`AskCard` confirmation card and are never restyled.
-
-### Companion
-
-Tokens `DesignTokens.Companion` (P21.5) for the companion pointer, its glass
-capsules, marks and click ripple. The overlay is one borderless,
-non-activating `NSPanel` over the union of screens with
-`ignoresMouseEvents = true`, `sharingType = .none`,
-`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary,
-.ignoresCycle]` and a level above normal and floating windows (`.popUpMenu`,
-the system level above floating). It never becomes key and never takes a
-click or appears in a capture. The pointer is the `cursorarrow` SF Symbol in
-`controlAccentColor` (or `ask.companion.color`'s system colour) with the
-system shadow on its layer. Its step label and the `say` bubble are capsules
-built from `GlassSurface.makePanel` with no tail. Marks and the pointer are
-drawn with `CALayer` shapes; no hand-drawn window chrome. All points and rects
-are global AppKit screen points.
-
-- Reduce Motion appears at the target without a flight and drops the bubble's
-  word reveal; a fade stays a plain cross-fade. Reduce Transparency keeps the
-  system fallback material. Increase Contrast widens the quiet mark strokes.
-- `ask.companion.speed` Off appears at the target; Fast halves the flight.
-- `ask.companion.color` picks the system colour from `AskSurfaces.colorNames`;
-  empty is the accent. `ask.bubble.dwell` adds seconds to the bubble's hold.
-- Marks fade after `Companion.markFade` unless pinned. `clear` removes them.
-- The click ripple is an accent ring that expands from `rippleStartScale` to
-  `rippleSize` over `rippleDuration`.
-- A daVinci action never flies the pointer: the target pane gets the focus
-  highlight mark instead.
-
-| Token | Value | Use |
-|---|---|---|
-| `Companion.bubbleBase` | 3 s | base time a bubble stays visible before it fades |
-| `Companion.bubblePerWord` | 0.04 s | extra time per word in the bubble |
-| `Companion.pointerSize` | 22 | the `cursorarrow` symbol's point size |
-| `Companion.pointerTipInset` | 2 | how far the tip sits inside its image box |
-| `Companion.pointerShadowOpacity` | 0.18 | the pointer layer's system shadow |
-| `Companion.pointerShadowRadius` | 4 | the pointer layer's system shadow |
-| `Companion.pointerShadowOffset` | `(0, -1)` | the pointer layer's system shadow |
-| `Companion.pointerShadowColor` | `.shadowColor` | semantic system shadow colour |
-| `Companion.capsuleHeight` | 28 | the label capsule's minimum height; its corner is half this |
-| `Companion.capsulePaddingX` | 10 | capsule horizontal padding |
-| `Companion.capsulePaddingY` | 5 | capsule vertical padding |
-| `Companion.capsuleMaxWidth` | 260 | widest step label before it truncates |
-| `Companion.bubbleMaxWidth` | 280 | widest say bubble before it wraps |
-| `Companion.pointerToCapsule` | 8 | gap from the pointer tip to a capsule |
-| `Companion.bubbleWordInterval` | 0.05 s | time between revealed words |
-| `Companion.flightMin` | 0.25 s | shortest normal flight |
-| `Companion.flightMax` | 0.40 s | longest normal flight |
-| `Companion.flightDistance` | 700 | distance at which the flight reaches `flightMax` |
-| `Companion.flightArc` | 24 | height of the gentle flight arc |
-| `Companion.flightFastFactor` | 0.5 | Fast halves the flight |
-| `Companion.flightInterval` | 1/60 s | path sampling interval |
-| `Companion.markFade` | 3 s | marks fade after this unless pinned |
-| `Companion.markLineWidth` | 2 | quiet mark stroke |
-| `Companion.markLineWidthIncreaseContrast` | 3 | Increase Contrast mark and ripple stroke |
-| `Companion.markCornerRadius` | 6 | box and highlight corner |
-| `Companion.markFillOpacity` | 0.14 | highlight fill share of the accent |
-| `Companion.pointRadius` | 6 | point dot and note dot |
-| `Companion.pointRingRadius` | 12 | point ring |
-| `Companion.stepBadgeRadius` | 10 | step mark fallback circle |
-| `Companion.arrowHead` | 10 | arrow head strokes |
-| `Companion.rippleSize` | 40 | final click ripple diameter |
-| `Companion.rippleLineWidth` | 2 | click ripple stroke |
-| `Companion.rippleDuration` | 0.32 s | click ripple expansion and fade |
-| `Companion.rippleStartScale` | 0.25 | click ripple starting scale |
-
-### Answer cards
-
-Tokens `DesignTokens.AskCard` (P21.7) for answer cards, the confirmation card
-and mark window following. Each answer card and the one confirmation card is a
-borderless, non-activating `NSPanel` (`sharingType = .none`, `isOpaque = false`,
-clear background, floating level) whose whole content is one `GlassSurface`
-panel at `Radius.overlay`, `AskCard.padding` and continuous corners. There is
-no custom view subclass and no hand-drawn chrome. The answer text is
-`AttributedString(markdown:)` rendered into a read-only, selectable, scrolling
-`NSTextView` on a clear background, in `DesignTokens.Font.body` scaled by
-`ask.answer.textSize` (or a card's `edit size=`) through `AskCard.font`.
-Headings, emphasis and code keep their Markdown meaning with token scales. The
-buttons are native `NSButton`s: Copy (general pasteboard), Insert (the field
-the person was in, through the gate; the click satisfies a confirmation) and
-Close. A card opens beside its anchor (element, pane, window, point or
-pointer), stays on the anchor's screen clamped to the visible frame by
-`AskCard.screenInset`, and stays until Esc on the card, Close, `erase` or
-`clear`. The confirmation card is fixed at `AskCard.confirmationWidth` with
-`Font.headline`, Deny (Esc) and Allow (⌘Return); `edit`, `move`, `pin`, `erase`,
-`clear` and settings never restyle, move, shrink or hide it. Marks draw in the
-companion overlay, clip to the target window's Accessibility frame, and follow
-the window on `AskCard.markFollowInterval` only while a mark exists. Copy and
-Insert are accessibility-labelled, and the card is a labelled panel.
-
-| Token | Value | Use |
-|---|---|---|
-| `AskCard.width` | 380 | answer card width |
-| `AskCard.confirmationWidth` | 320 | fixed confirmation card width |
-| `AskCard.maxTextHeight` | 260 | tallest scrolling text area; longer answers scroll |
-| `AskCard.minTextHeight` | 44 | shortest scrolling text area |
-| `AskCard.padding` | `Space.xl` (16) | card content inset |
-| `AskCard.textInset` | `Space.s` (6) | text view inset inside the scroll view |
-| `AskCard.spacing` | `Space.l` (12) | text to buttons and confirmation question to actions |
-| `AskCard.buttonSpacing` | `Space.m` (8) | gap between native buttons |
-| `AskCard.anchorGap` | `Space.m` (8) | gap from an anchor to its card |
-| `AskCard.screenInset` | `Space.m` (8) | minimum margin inside the anchor screen's visible frame |
-| `AskCard.cornerRadius` | `Radius.overlay` (12) | glass card corner |
-| `AskCard.lineSpacing` | 2 | Markdown line spacing |
-| `AskCard.paragraphSpacing` | `Space.m` (8) | Markdown paragraph spacing |
-| `AskCard.markFollowInterval` | 0.25 s | Accessibility window-frame read while marks exist |
-| `AskCard.windowFrameTimeout` | 0.15 s | bounded wait for one Accessibility window-frame read |
-| `AskCard.arrowDefaultLength` | 48 | arrow mark length when no end point is given |
-| `AskCard.smallScale` | 0.875 | `small` text-size scale |
-| `AskCard.regularScale` | 1 | `regular` text-size scale |
-| `AskCard.largeScale` | 1.175 | `large` text-size scale |
-| `AskCard.xlargeScale` | 1.35 | `xlarge` text-size scale |
-| `AskCard.headingScale1` | 1.5 | Markdown level-1 heading scale |
-| `AskCard.headingScale2` | 1.3 | Markdown level-2 heading scale |
-| `AskCard.headingScale3` | 1.15 | Markdown level-3 and smaller heading scale |
-| `AskCard.codeScale` | 0.92 | inline and block code scale |
 
 ### Toast
 
