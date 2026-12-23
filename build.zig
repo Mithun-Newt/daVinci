@@ -77,6 +77,7 @@ pub fn build(b: *std.Build) void {
         },
     });
 
+    daemon.addImport("version_options", version_module);
     const client = b.addModule("client", .{
         .root_source_file = b.path("src/client/root.zig"),
         .target = target,

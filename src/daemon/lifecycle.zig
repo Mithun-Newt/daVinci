@@ -13,6 +13,7 @@
 //! continues when one overruns.
 
 const std = @import("std");
+const version_options = @import("version_options");
 const c = std.c;
 
 /// Total time from the first stop decision to exit. The phase breakdown is
@@ -310,7 +311,7 @@ pub const Status = struct {
         writeId(&self.daemon_id, &id);
         var buffer: [512]u8 = undefined;
         const body = std.fmt.bufPrint(&buffer, "{{\"daemon_id\":\"{s}\",\"pid\":{d},\"started_wall_ms\":{d},\"started_mono_ms\":{d}," ++
-            "\"crash_recovered\":{s},\"phase\":\"{s}\",\"clients\":{d},\"panes\":{d},\"log_failures\":{d}}}\n", .{
+            "\"crash_recovered\":{s},\"phase\":\"{s}\",\"clients\":{d},\"panes\":{d},\"log_failures\":{d},\"version\":\"{s}\"}}\n", .{
             &id,
             self.pid,
             self.started_wall_ms,
@@ -320,6 +321,7 @@ pub const Status = struct {
             self.clients,
             self.panes,
             self.log_failures,
+            version_options.version,
         }) catch return;
         if (!writeAll(fd, body)) return;
         if (c.fsync(fd) != 0) return;
@@ -530,6 +532,7 @@ test "status is an atomic JSON snapshot without content" {
     try testing.expectEqualStrings("terminating", object.get("phase").?.string);
     try testing.expectEqual(true, object.get("crash_recovered").?.bool);
     try testing.expectEqual(@as(i64, 3), object.get("panes").?.integer);
+    try testing.expectEqualStrings(version_options.version, object.get("version").?.string);
 
     const stat = try tmp.dir.statFile(testing.io, Status.name, .{});
     try testing.expectEqual(@as(std.c.mode_t, 0o600), stat.permissions.toMode() & 0o777);
