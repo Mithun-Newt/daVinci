@@ -229,6 +229,9 @@ struct SettingsPathRow: View {
     let title: String
     let path: String
     let copyLabel: String
+    /// Ask aligns every trailing control to the row edge; other pages keep
+    /// their measured centred copy capsule.
+    var alignsCopyTrailing = false
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.l) {
@@ -245,7 +248,11 @@ struct SettingsPathRow: View {
                     .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsCopyButton(value: path, label: copyLabel)
+            SettingsCopyButton(
+                value: path,
+                label: copyLabel,
+                alignsTrailing: alignsCopyTrailing
+            )
         }
         .settingsRowChrome(twoLine: true)
     }

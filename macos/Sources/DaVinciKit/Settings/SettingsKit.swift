@@ -611,6 +611,9 @@ struct SettingsSegmentedControl: NSViewRepresentable {
 struct SettingsCopyButton: View {
     let value: String
     var label: String = "Copy"
+    /// Aligns the capsule to the row's trailing edge instead of centring it
+    /// in its fixed width, for pages that align every trailing control.
+    var alignsTrailing = false
     @State private var copied = false
 
     var body: some View {
@@ -625,7 +628,8 @@ struct SettingsCopyButton: View {
         .controlSize(.regular)
         .frame(
             width: DesignTokens.Settings.copyButtonWidth,
-            height: DesignTokens.Settings.copyButtonHeight
+            height: DesignTokens.Settings.copyButtonHeight,
+            alignment: alignsTrailing ? .trailing : .center
         )
         .help(label)
         .accessibilityLabel(copied ? "Copied" : label)

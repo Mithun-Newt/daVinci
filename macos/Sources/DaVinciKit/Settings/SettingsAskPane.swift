@@ -674,7 +674,7 @@ struct AskPane: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(minWidth: 190)
+                .fixedSize()
             }
 
             switch ask.route {
@@ -760,7 +760,7 @@ struct AskPane: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
-            .frame(minWidth: 170)
+            .fixedSize()
         }
         SettingsControlRow(
             title: "Base URL",
@@ -842,7 +842,7 @@ struct AskPane: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(minWidth: 170)
+                .fixedSize()
                 if ask.models.count > 8 {
                     Button("All Models…") { ask.showsModelSheet = true }
                         .buttonStyle(.bordered)
@@ -871,7 +871,7 @@ struct AskPane: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 170)
+            .fixedSize()
         }
     }
 
@@ -919,7 +919,11 @@ struct AskPane: View {
                     binding: try? ShortcutBinding.parse(ask.talkKey),
                     onChange: { ask.commitTalkKey($0) }
                 )
-                .frame(width: DesignTokens.SettingsShortcuts.recorderWidth, height: DesignTokens.SettingsShortcuts.recorderHeight)
+                .frame(
+                    width: DesignTokens.SettingsShortcuts.recorderWidth,
+                    height: DesignTokens.SettingsShortcuts.recorderHeight,
+                    alignment: .trailing
+                )
             }
             SettingsControlRow(
                 title: "Speech engine",
@@ -936,7 +940,7 @@ struct AskPane: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(minWidth: 220)
+                .fixedSize()
             }
             if kind != .apple {
                 SettingsControlRow(
@@ -1107,7 +1111,7 @@ struct AskPane: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(width: 130)
+                .fixedSize()
             }
             SettingsControlRow(title: "Pointer colour", detail: "The companion pointer's system colour.") {
                 Picker("Pointer colour", selection: Binding(
@@ -1121,7 +1125,7 @@ struct AskPane: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(width: 130)
+                .fixedSize()
             }
             SettingsControlRow(
                 title: "Bubble time",
@@ -1152,7 +1156,7 @@ struct AskPane: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(width: 130)
+                .fixedSize()
             }
             SettingsToggleRow(
                 isOn: Binding(
@@ -1244,12 +1248,14 @@ struct AskPane: View {
             SettingsPathRow(
                 title: "Codex",
                 path: ask.codexPath ?? "Not found",
-                copyLabel: "Copy the Codex path"
+                copyLabel: "Copy the Codex path",
+                alignsCopyTrailing: true
             )
             SettingsPathRow(
                 title: "Local speech server",
                 path: localSpeechServerPath,
-                copyLabel: "Copy the local speech server path"
+                copyLabel: "Copy the local speech server path",
+                alignsCopyTrailing: true
             )
         }
     }

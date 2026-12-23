@@ -35,6 +35,7 @@ enum SettingsChecks {
         developerChecks(check)
         consistencyChecks(check)
         parityChecks(check)
+        askLayoutChecks(check)
     }
 
     private static func sidebarChecks(_ check: (String, Bool) -> Void) {
@@ -2802,6 +2803,213 @@ enum SettingsChecks {
             source("SettingsInterfacePane.swift").contains("dimValueWidth")
                 && !source("SettingsInterfacePane.swift").contains("step: 0.01")
         )
+    }
+
+    /// Every row in Settings › Ask puts its trailing control on the one
+    /// trailing edge the other Settings pages use. The check renders the real
+    /// window in light and dark, walks the AppKit controls SwiftUI hosts in
+    /// the detail column, groups them by row and compares the alignment
+    /// trailing edge of each row's rightmost control with the Terminal page's.
+    static func askLayoutChecks(_ check: (String, Bool) -> Void) {
+        var codex = AppConfig.default
+        codex.ask.brain = "codex"
+        codex.ask.model = "gpt-5"
+        codex.ask.thinking = "fast"
+        codex.ask.wholeMac = .background
+        codex.ask.showSteps = true
+        codex.ask.answerTextSize = "regular"
+        codex.ask.companionColor = "red"
+        codex.ask.companionSpeed = "normal"
+        codex.ask.bubbleDwell = 2.5
+        codex.ask.voiceEngine = "cloud"
+        codex.ask.liveProvider = "openai"
+        codex.ask.liveModel = "gpt-realtime"
+
+        var apiKey = AppConfig.default
+        apiKey.ask.brain = "openai"
+        apiKey.ask.model = "gpt-4o"
+        apiKey.ask.thinking = "balanced"
+        apiKey.ask.baseURL = "https://api.example.com"
+        apiKey.ask.voiceEngine = "local"
+        apiKey.ask.voiceLanguage = "en-US"
+        apiKey.ask.voiceServerURL = "http://127.0.0.1:8080"
+
+        let configs = [("codex", codex), ("API key", apiKey)]
+        let previousPolicy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.regular)
+        defer { NSApp.setActivationPolicy(previousPolicy) }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let name = appearance == .aqua ? "light" : "dark"
+            guard let terminal = renderedLayoutControls(
+                section: "terminal",
+                config: .default,
+                appearance: appearance
+            ) else {
+                check("settings ask layout: the Terminal reference renders (\(name))", false)
+                continue
+            }
+            let reference = terminal.controls.map(\.maxX).max() ?? 0
+            let expected = terminal.windowWidth
+                - DesignTokens.Settings.cardTrailing
+                - DesignTokens.Settings.cardRowInset
+            let onEdge = terminal.controls.filter { abs($0.maxX - reference) <= 1 }.count
+            check(
+                "settings ask layout: the Terminal trailing edge is the row edge (\(name))",
+                abs(reference - expected) <= 1 && onEdge >= 6
+            )
+
+            for (label, config) in configs {
+                guard let ask = renderedLayoutControls(
+                    section: "ask",
+                    config: config,
+                    appearance: appearance
+                ) else {
+                    check("settings ask layout: Ask renders (\(label), \(name))", false)
+                    continue
+                }
+                let rows = trailingLayoutControls(ask.controls)
+                let offEdge = rows.filter { abs($0.maxX - reference) > 1 }
+                let covered = ["pop-up", "segmented", "slider", "switch", "text", "button"]
+                    .allSatisfy { kind in rows.contains { $0.kind == kind } }
+                let detail = offEdge.isEmpty
+                    ? ""
+                    : ": " + offEdge.map {
+                        "\($0.kind) at \(String(format: "%.1f", $0.maxX))"
+                    }.joined(separator: ", ")
+                check(
+                    "settings ask layout: every trailing control ends on the Terminal edge (\(label), \(name))",
+                    rows.count >= 18 && covered && offEdge.isEmpty
+                )
+                if !offEdge.isEmpty { print("  ask layout \(label) \(name)\(detail)") }
+            }
+        }
+    }
+
+    private struct LayoutControl {
+        let kind: String
+        let maxX: CGFloat
+        let midY: CGFloat
+    }
+
+    /// Renders one Settings pane at its default width and returns the AppKit
+    /// controls SwiftUI hosts in the detail column, measured in the window's
+    /// content space. Controls nested inside another control (a pop-up's
+    /// label, a segmented item's title) are skipped so each control is one
+    /// measurable frame.
+    private static func renderedLayoutControls(
+        section: String,
+        config: AppConfig,
+        appearance: NSAppearance.Name
+    ) -> (windowWidth: CGFloat, controls: [LayoutControl])? {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("davinci-settings-layout-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let previous = NSApp.appearance
+        NSApp.appearance = NSAppearance(named: appearance)
+        defer { NSApp.appearance = previous }
+
+        let model = SettingsModel(
+            url: directory.appendingPathComponent(ConfigFile.fileName),
+            config: config
+        )
+        let controller = SettingsWindowController(model: model, section: section)
+        guard let window = controller.window else { return nil }
+        window.appearance = NSAppearance(named: appearance)
+        window.setContentSize(DesignTokens.Size.settingsWindow)
+        window.center()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        window.contentView?.layoutSubtreeIfNeeded()
+        defer {
+            window.orderOut(nil)
+            controller.close()
+        }
+        guard let content = window.contentView, let document = detailDocumentView(in: content)
+        else { return nil }
+        var controls: [LayoutControl] = []
+        collectLayoutControls(in: document, root: document, content: content, into: &controls)
+        return (content.bounds.width, controls)
+    }
+
+    /// The detail column's form scroll view is the wide one; the sidebar's is
+    /// fixed at `Size.settingsSidebar`.
+    private static func detailDocumentView(in content: NSView) -> NSView? {
+        var best: (view: NSView, width: CGFloat)?
+        func walk(_ view: NSView) {
+            if let scroll = view as? NSScrollView,
+               let document = scroll.documentView,
+               scroll.bounds.width > DesignTokens.Size.settingsSidebar + 100,
+               best == nil || scroll.bounds.width > (best?.width ?? 0)
+            {
+                best = (document, scroll.bounds.width)
+            }
+            for sub in view.subviews { walk(sub) }
+        }
+        walk(content)
+        return best?.view
+    }
+
+    private static func collectLayoutControls(
+        in view: NSView,
+        root: NSView,
+        content: NSView,
+        into controls: inout [LayoutControl]
+    ) {
+        if let control = view as? NSControl, !hasControlAncestor(view, above: root) {
+            let frame = view.convert(view.bounds, to: content)
+            let alignment = view.alignmentRect(forFrame: view.frame)
+            let aligned = view.superview?.convert(alignment, to: content) ?? alignment
+            controls.append(
+                LayoutControl(
+                    kind: layoutControlKind(control),
+                    maxX: aligned.maxX,
+                    midY: frame.midY
+                )
+            )
+        }
+        for sub in view.subviews {
+            collectLayoutControls(in: sub, root: root, content: content, into: &controls)
+        }
+    }
+
+    private static func hasControlAncestor(_ view: NSView, above root: NSView) -> Bool {
+        var parent = view.superview
+        while let current = parent, current !== root {
+            if current is NSControl { return true }
+            parent = current.superview
+        }
+        return false
+    }
+
+    private static func layoutControlKind(_ control: NSControl) -> String {
+        if control is NSPopUpButton { return "pop-up" }
+        if control is NSSegmentedControl { return "segmented" }
+        if control is NSSlider { return "slider" }
+        if control is NSTextField { return "text" }
+        if control is NSButton { return "button" }
+        return "switch"
+    }
+
+    /// One row's rightmost control: the trailing control. Rows share a centre
+    /// line, and adjacent rows are at least a row height apart.
+    private static func trailingLayoutControls(_ controls: [LayoutControl]) -> [LayoutControl] {
+        let sorted = controls.sorted { $0.midY < $1.midY }
+        var rows: [[LayoutControl]] = []
+        for control in sorted {
+            if let last = rows.last, let anchor = last.first,
+               abs(control.midY - anchor.midY) <= DesignTokens.Space.m
+            {
+                rows[rows.count - 1].append(control)
+            } else {
+                rows.append([control])
+            }
+        }
+        return rows.compactMap { row in
+            row.max { $0.maxX < $1.maxX }
+        }
     }
 
     private static func consistencyChecks(_ check: (String, Bool) -> Void) {
