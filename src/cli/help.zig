@@ -24,7 +24,7 @@ pub const text =
     \\  version             Show the release version and build
     \\  agents              state, actions, config, mcp, agent, worktree, setup (davinci help agents)
     \\  help                Show this help
-    \\
+    \\DAVINCI_SOCKET (when non-empty) selects the daemon socket, including auto-start.
     \\IDs accept a short hexadecimal prefix. Options:
     \\  --json              Machine-readable output
     \\  --title/--tab-title/--cwd new, open: titles and pane directory
@@ -88,4 +88,5 @@ test "help stays one screen" {
     const lines = std.mem.count(u8, text, "\n");
     try std.testing.expect(lines <= 28);
     try std.testing.expect(std.mem.indexOf(u8, text, "davinci") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "DAVINCI_SOCKET") != null);
 }
