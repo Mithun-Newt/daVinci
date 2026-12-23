@@ -142,6 +142,7 @@ enum InstantCommandChecks {
             ("open settings", a(.settings)),
             ("open settings terminal", a(.settingsTerminal)),
             ("settings shortcuts", a(.settingsShortcuts)),
+            ("open settings ask davinci", a(.settingsAsk)),
             ("open agents settings", a(.agentsSettings)),
             ("session 3", a(.openSession3)),
             ("about davinci", a(.about)),

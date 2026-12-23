@@ -331,6 +331,7 @@ public enum ConfigLoader {
     # shortcut.settings-terminal = "none"
     # shortcut.settings-shortcuts = "none"
     # shortcut.settings-notifications = "none"
+    # shortcut.settings-ask = "none"
     # shortcut.settings-remote-hosts = "none"
     # shortcut.settings-developer = "none"
     # shortcut.keyboard-shortcuts = "none"

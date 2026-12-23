@@ -140,6 +140,7 @@ enum FinderChecks {
         check(
             "finder: ask and agents settings are command rows",
             FinderCommand.ask.item.action == .runCommand("ask")
+                && FinderCommand.settingsAsk.item.action == .runCommand("settings-ask")
                 && FinderCommand.agentsSettings.item.action == .runCommand("agents-settings")
         )
         check(

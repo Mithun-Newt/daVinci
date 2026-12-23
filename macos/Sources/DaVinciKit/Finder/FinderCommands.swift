@@ -16,6 +16,7 @@ public enum FinderCommand: String, CaseIterable, Sendable {
     case find = "find"
     case finder = "finder"
     case ask = "ask"
+    case settingsAsk = "settings-ask"
     case agentsSettings = "agents-settings"
     case toggleFullScreen = "toggle-full-screen"
 
@@ -31,6 +32,7 @@ public enum FinderCommand: String, CaseIterable, Sendable {
         case .find: "Find in Terminal"
         case .finder: "Command Palette"
         case .ask: "Ask daVinci"
+        case .settingsAsk: "Ask daVinci Settings"
         case .agentsSettings: "Agents Settings"
         case .toggleFullScreen: "Toggle Full Screen"
         }
@@ -48,6 +50,7 @@ public enum FinderCommand: String, CaseIterable, Sendable {
         case .find: "Search screen and history"
         case .finder: "Search every pane, tab, window, directory and command"
         case .ask: "Type a request or command"
+        case .settingsAsk: "Open Settings on Ask daVinci"
         case .agentsSettings: "Open Settings on Agents"
         case .toggleFullScreen: "Fill the screen with this window"
         }
@@ -65,6 +68,7 @@ public enum FinderCommand: String, CaseIterable, Sendable {
         case .find: ["search", "text", "history"]
         case .finder: ["command", "palette", "search", "jump"]
         case .ask: ["ask", "type", "voice", "talk", "request"]
+        case .settingsAsk: ["ask", "voice", "ai", "brain", "settings"]
         case .agentsSettings: ["agents", "mcp", "setup", "settings"]
         case .toggleFullScreen: ["window", "screen", "zoom"]
         }

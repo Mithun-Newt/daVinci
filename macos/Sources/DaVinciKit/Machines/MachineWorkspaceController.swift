@@ -455,11 +455,19 @@ public final class MachineWorkspaceController: NSObject, FinderSource {
             case .ask:
                 AskSession.shared.openTyped()
                 return true
+            case .settingsAsk:
+                guard let openSettings else { return false }
+                openSettings(SettingsPane.ask.rawValue)
+                return true
             case .agentsSettings:
                 guard let openSettings else { return false }
                 openSettings(SettingsPane.agents.rawValue)
                 return true
             default:
+                if let section = action.settingsSection, let openSettings {
+                    openSettings(section)
+                    return true
+                }
                 return false
             }
         case .focusPane, .selectTab, .openDirectory:

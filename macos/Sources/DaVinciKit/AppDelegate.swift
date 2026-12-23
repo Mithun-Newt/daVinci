@@ -363,6 +363,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             showSettings(section: ShortcutAction.settingsShortcuts.settingsSection)
         case .settingsNotifications:
             showSettings(section: ShortcutAction.settingsNotifications.settingsSection)
+        case .settingsAsk:
+            showSettings(section: ShortcutAction.settingsAsk.settingsSection)
         case .settingsRemoteHosts:
             showSettings(section: ShortcutAction.settingsRemoteHosts.settingsSection)
         case .settingsDeveloper:
@@ -848,6 +850,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         case .settingsTerminal: .settingsTerminal
         case .settingsShortcuts: .settingsShortcuts
         case .settingsNotifications: .settingsNotifications
+        case .settingsAsk: .settingsAsk
         case .settingsRemoteHosts: .settingsRemoteHosts
         case .settingsDeveloper: .settingsDeveloper
         case .addRemoteHost: .addRemoteHost

@@ -116,7 +116,7 @@ enum MenuChecks {
         let settingsPaneActions: Set<ShortcutAction> = [
             .settingsServer, .settingsGeneral, .settingsInterface,
             .settingsTerminal, .settingsShortcuts, .settingsNotifications,
-            .settingsRemoteHosts, .settingsDeveloper,
+            .settingsAsk, .settingsRemoteHosts, .settingsDeveloper,
         ]
         let missing = ShortcutAction.allCases
             .filter { !settingsPaneActions.contains($0) }

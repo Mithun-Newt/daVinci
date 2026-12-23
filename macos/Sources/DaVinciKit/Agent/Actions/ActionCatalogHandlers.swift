@@ -103,6 +103,7 @@ enum AgentActionCatalog {
         case .settingsTerminal: .settingsTerminal
         case .settingsShortcuts: .settingsShortcuts
         case .settingsNotifications: .settingsNotifications
+        case .settingsAsk: .settingsAsk
         case .agentsSettings: .agentsSettings
         case .settingsRemoteHosts: .settingsRemoteHosts
         case .settingsDeveloper: .settingsDeveloper

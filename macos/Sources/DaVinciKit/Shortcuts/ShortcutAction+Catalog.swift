@@ -56,7 +56,7 @@ public extension ShortcutAction {
              .increaseFontSize, .decreaseFontSize, .resetFontSize,
              .selectAll, .scrollToTop, .scrollToBottom, .scrollPageUp, .scrollPageDown,
              .settingsServer, .settingsGeneral, .settingsInterface, .settingsTerminal,
-             .settingsShortcuts, .settingsNotifications, .agentsSettings,
+             .settingsShortcuts, .settingsNotifications, .settingsAsk, .agentsSettings,
              .settingsRemoteHosts, .settingsDeveloper,
              .help, .keyboardShortcuts, .diagnostics:
             .view

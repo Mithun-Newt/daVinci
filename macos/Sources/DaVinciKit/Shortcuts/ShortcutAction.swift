@@ -100,6 +100,7 @@ public enum ShortcutAction: String, CaseIterable, Hashable, Sendable, Identifiab
     case settingsTerminal = "settings-terminal"
     case settingsShortcuts = "settings-shortcuts"
     case settingsNotifications = "settings-notifications"
+    case settingsAsk = "settings-ask"
     case agentsSettings = "agents-settings"
     case settingsRemoteHosts = "settings-remote-hosts"
     case settingsDeveloper = "settings-developer"
@@ -145,6 +146,7 @@ public enum ShortcutAction: String, CaseIterable, Hashable, Sendable, Identifiab
         case .settingsTerminal: "terminal"
         case .settingsShortcuts: "shortcuts"
         case .settingsNotifications: "notifications"
+        case .settingsAsk: "ask"
         case .agentsSettings: "agents"
         case .settingsRemoteHosts: "machines"
         case .settingsDeveloper: "developer"
@@ -199,7 +201,7 @@ public enum ShortcutAction: String, CaseIterable, Hashable, Sendable, Identifiab
             .find
         case .settingsServer, .settingsGeneral, .settingsInterface,
              .settingsTerminal, .settingsShortcuts, .settingsNotifications,
-             .agentsSettings, .settingsRemoteHosts, .settingsDeveloper:
+             .settingsAsk, .agentsSettings, .settingsRemoteHosts, .settingsDeveloper:
             .settings
         }
     }
@@ -283,6 +285,7 @@ public enum ShortcutAction: String, CaseIterable, Hashable, Sendable, Identifiab
         case .settingsTerminal: "Terminal"
         case .settingsShortcuts: "Shortcuts"
         case .settingsNotifications: "Notifications"
+        case .settingsAsk: "Ask daVinci"
         case .agentsSettings: "Agents Settings\u{2026}"
         case .settingsRemoteHosts: "Remote Hosts"
         case .settingsDeveloper: "Developer"
@@ -366,6 +369,7 @@ public enum ShortcutAction: String, CaseIterable, Hashable, Sendable, Identifiab
         case .settingsTerminal: "Open Settings on Terminal"
         case .settingsShortcuts: "Open Settings on Shortcuts"
         case .settingsNotifications: "Open Settings on Notifications"
+        case .settingsAsk: "Open Settings on Ask daVinci"
         case .agentsSettings: "Open Settings on Agents"
         case .settingsRemoteHosts: "Open Settings on Remote Hosts"
         case .settingsDeveloper: "Open Settings on Developer"
@@ -388,7 +392,7 @@ public enum ShortcutAction: String, CaseIterable, Hashable, Sendable, Identifiab
              .toggleDimInactivePanes, .toggleGlassPanes, .togglePaneHeaderControls,
              .settingsServer, .settingsGeneral, .settingsInterface,
              .settingsTerminal, .settingsShortcuts, .settingsNotifications,
-             .settingsRemoteHosts, .settingsDeveloper, .addRemoteHost,
+             .settingsAsk, .settingsRemoteHosts, .settingsDeveloper, .addRemoteHost,
              .keyboardShortcuts, .diagnostics:
             nil
         case .settings: ShortcutBinding(.command, .comma)

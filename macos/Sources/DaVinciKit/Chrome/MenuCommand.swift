@@ -74,6 +74,7 @@ public enum MenuCommand: String, CaseIterable, Sendable {
     case settingsTerminal
     case settingsShortcuts
     case settingsNotifications
+    case settingsAsk
     case settingsRemoteHosts
     case settingsDeveloper
     case help
@@ -151,8 +152,8 @@ public enum MenuValidation {
              .goToDirectory, .addRemoteHost,
              .toggleDimInactivePanes, .toggleGlassPanes, .togglePaneHeaderControls,
              .settingsGeneral, .settingsInterface, .settingsTerminal,
-             .settingsShortcuts, .settingsNotifications, .settingsRemoteHosts,
-             .settingsDeveloper, .appearanceSystem, .appearanceLight, .appearanceDark:
+             .settingsShortcuts, .settingsNotifications, .settingsAsk,
+             .settingsRemoteHosts, .settingsDeveloper, .appearanceSystem, .appearanceLight, .appearanceDark:
             return true
 
         case .checkForUpdates:
