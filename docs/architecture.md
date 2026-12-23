@@ -169,3 +169,13 @@ Agents and Ask daVinci use the same actions as the person. Design: [agents](agen
 ## Browser boundary
 
 Only the app links WebKit. The daemon never loads a page. A web view belongs to one window at a time; other windows show **Open here** to move it. Browser panes do not use the terminal snapshot or input stream.
+
+## Where the architecture is going
+
+[D105](decisions.md) and [Milestone H](phases.md#milestone-h-the-agent-workspace) extend this design without changing its rules.
+
+- **Pane kinds.** `files`, `screen` and `preview` join `terminal` and `browser` in the daemon's layout model. The daemon stores each pane's restorable state (a path, a machine and display, a file) and nothing it would have to render. Drawing and live connections stay in the app, as for browser panes today (Rule 7).
+- **Screens.** The app speaks RFB to another machine's own screen sharing through an `ssh -L` forward on that machine's existing connection. Nothing listens on the network, and frames are untrusted input (Rules 8 and 12).
+- **Linux daemon.** A platform layer separates kqueue, PTY and process code from the macOS APIs, so `davincid` also builds headless for Linux. The protocol is already transport- and platform-neutral.
+- **iPhone and iPad.** `src/client` builds for iOS behind the same platform layer, with an in-process SSH transport. The iOS app is a client; daemons still run only on Macs and Linux machines.
+- **Agents.** Every pane kind adds its own `pane.read` and `pane.act` methods to the app endpoint and its tools to `davinci mcp`. The parity check enforces this.

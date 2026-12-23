@@ -25,7 +25,7 @@ Pull requests stay open while they're being worked on; nothing closes them autom
 
 ### I want to help
 
-Start with [Milestone G: Open work](docs/phases.md#milestone-g-open-work) in the phases. Each task there links an issue with owned paths and acceptance checks, grouped by area: terminal fidelity, agent control, reliability and cleanup. Any other open issue is fine too. Start with a [`good first issue`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [`help wanted`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) filter if you like. You don't need to be assigned: say on the issue that you're on it if you want, and open a pull request.
+Read [where daVinci is going](docs/product.md#where-davinci-is-going) first. Then start with [Milestone G: Open work](docs/phases.md#milestone-g-open-work) or [Milestone H: The agent workspace](docs/phases.md#milestone-h-the-agent-workspace) in the phases. Each task there links an issue with owned paths and acceptance checks, grouped by area: terminal fidelity, agent control, reliability and cleanup. Any other open issue is fine too. Start with a [`good first issue`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [`help wanted`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) filter if you like. You don't need to be assigned: say on the issue that you're on it if you want, and open a pull request.
 
 ### I found a bug
 
@@ -59,7 +59,7 @@ Link the issue with `Fixes #123` when there is one. Small fixes can stand on the
 
 ## Find work
 
-1. Start from [Milestone G](docs/phases.md#milestone-g-open-work): phases P22 to P25 are open to contributors; P26 (interface polish) and P27 (release) are the maintainer's. Or look for [`good first issue`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [`help wanted`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22), or any open issue. For a phase task, check its dependencies.
+1. Start from [Milestone G](docs/phases.md#milestone-g-open-work) or [Milestone H](docs/phases.md#milestone-h-the-agent-workspace). Issues labelled `help wanted` are open to contributors; issues labelled `maintainer` (interface and release work) are the maintainer's. Or look for [`good first issue`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [`help wanted`](https://github.com/aaravbangsmetal/daVinci/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22), or any open issue. For a phase task, check its dependencies.
 2. Check whether someone already has an open pull request for it. If they do, pick something else or offer to help on theirs. Saying "I'm on this" on the issue is welcome but not required.
 3. Start a fresh branch from `main`. If you lack write access, push the branch to your fork and open the PR against daVinci's `main`. Opening a draft early lets others see what you're working on.
 

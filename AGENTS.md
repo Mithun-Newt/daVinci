@@ -1,11 +1,11 @@
 # Agent guide
 
-daVinci is a macOS-only terminal multiplexer. The daemon and CLI are Zig; the app is Swift, AppKit, Metal and WebKit for browser panes. This is not a Node project.
+daVinci is the workspace where people and their agents work, on the Mac: a macOS-only multiplexer for terminals, browser panes and, next, files and other machines' screens. The daemon and CLI are Zig; the app is Swift, AppKit, Metal and WebKit for browser panes. This is not a Node project. Where it's going: [product](docs/product.md#where-davinci-is-going) and [D105](docs/decisions.md).
 
 ## Before editing
 
 1. Read [architecture](docs/architecture.md), then the doc for your area. For any UI change, read [design](docs/design.md).
-2. Take one task from [phases](docs/phases.md), or use the tracking issue for maintainer-approved work outside a phase. Follow [coordination](docs/coordination.md).
+2. Take one task from [phases](docs/phases.md#start-here), from Milestone G (open work) or H (the agent workspace), or use the tracking issue for maintainer-approved work outside a phase. Issues labelled `maintainer` are interface work for the maintainer. Follow [coordination](docs/coordination.md).
 3. Load the matching skill:
 
 | Task | Skill |
@@ -38,6 +38,7 @@ daVinci is a macOS-only terminal multiplexer. The daemon and CLI are Zig; the ap
 - One task per branch. Stay inside its owned paths. Name branches, commits and PRs as in [CONTRIBUTING](CONTRIBUTING.md#names); flip only that task's checkbox, only when its **Done when** passes.
 - Search for an existing issue or open one using the appropriate template. When opening a PR, fill out the [PR template](.github/pull_request_template.md), link the issue, and report local check results before marking the PR ready. Record blockers and follow-ups on the issue or PR.
 - `docs/protocol.md`, `include/` and build files are shared contracts. Change them in a separate PR first.
+- Every new surface ships with its agent path (MCP tool, CLI command, endpoint method) in the same change, and works without a mouse ([D105](docs/decisions.md)).
 - Don't add a dependency without a decision entry and a license notice.
 - A comment explains why. Names explain what.
 - Report what you ran and its result. Never claim an unrun test passed.
@@ -58,7 +59,9 @@ Requires Zig 0.17.1 (`.zig-version`) and Command Line Tools. Targets macOS 14 or
 - `scripts/design-shot`: light/dark captures of the dev build. Not yet added; the work that adds it updates this line.
 - `scripts/check`: everything CI runs (`.github/workflows/check.yml`): format, build, test, design lint, then fail if `davincid` links AppKit, WebKit, Cocoa, the Swift runtime, or any library outside `/usr/lib`. Run it before handing work off.
 
-The module graph in `build.zig` enforces the dependency rules in [architecture](docs/architecture.md); a forbidden `@import` fails with "no module named". P0.4 adds `scripts/dev` and must update this section. Do not invent commands.
+- `scripts/dev`: build both languages, bundle and launch `zig-out/dev/daVinci Dev.app`, and rebuild on save (`--once`, `--no-launch`).
+
+The module graph in `build.zig` enforces the dependency rules in [architecture](docs/architecture.md); a forbidden `@import` fails with "no module named". Do not invent commands.
 
 ## Style
 

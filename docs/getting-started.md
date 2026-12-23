@@ -75,18 +75,17 @@ You can also run the app directly:
 swift run --package-path macos daVinci
 ```
 
-The app opens its native window and standard menus. The terminal pane, tabs,
-splits, browser panes and settings exist as modules but are not yet wired into
-that window (P7–P13); until they are, use the CLI below to create and attach to
-sessions. Quit with Command-Q.
+The app opens straight into a shell pane. Tabs, splits, browser panes, find and
+Settings work from the menus and their shortcuts. Quitting with Command-Q leaves
+your programs running; reopening shows them again.
 
 `swift run --package-path macos daVinci --smoke-test` opens the window, proves
 the Zig client call, and quits, so a script can check the launch path.
 
 ## First session: the CLI
 
-The CLI is the usable interface today. It starts the daemon automatically when
-something needs it. The examples below assume `zig-out/bin` is on `PATH`; use
+The CLI controls the same sessions as the app. It starts the daemon
+automatically when something needs it. The examples below assume `zig-out/bin` is on `PATH`; use
 the full path otherwise.
 
 ```sh
