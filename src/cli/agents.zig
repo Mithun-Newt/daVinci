@@ -796,7 +796,7 @@ fn sleepMs(ms: u64) void {
 }
 
 /// Types a message into another agent's pane, optionally waiting for its
-/// reply to appear in the pane history.
+/// reply to appear in the pane history or visible screen.
 pub fn message(allocator: std.mem.Allocator, options: MessageOptions) !MessageResult {
     var client = try connectDaemon(allocator);
     defer client.deinit();
@@ -832,8 +832,11 @@ pub fn messageWith(allocator: std.mem.Allocator, client: *connection.Client, opt
 
     var history_before: ?[]u8 = null;
     defer if (history_before) |bytes| allocator.free(bytes);
+    var screen_before: ?[]u8 = null;
+    defer if (screen_before) |bytes| allocator.free(bytes);
     if (options.wait) {
         history_before = try readPane(allocator, client, target.pane_id, .history, null);
+        screen_before = try readPane(allocator, client, target.pane_id, .screen, null);
     }
 
     try sendText(allocator, client, target.pane_id, full_text);
@@ -865,16 +868,73 @@ pub fn messageWith(allocator: std.mem.Allocator, client: *connection.Client, opt
 
     const history_after = try readPane(allocator, client, target.pane_id, .history, null);
     defer allocator.free(history_after);
-    const before = history_before orelse "";
-    var new_text: []const u8 = history_after;
-    if (history_after.len >= before.len and std.mem.startsWith(u8, history_after, before)) {
-        new_text = history_after[before.len..];
-    }
-    const trimmed = std.mem.trim(u8, new_text, "\n");
     return .{
         .sent = true,
-        .reply = if (trimmed.len == 0) null else try allocator.dupe(u8, trimmed),
+        .reply = try diffReply(
+            allocator,
+            history_before orelse "",
+            screen_before orelse "",
+            history_after,
+            last_screen orelse "",
+        ),
     };
+}
+
+fn combineSnapshot(allocator: std.mem.Allocator, history: []const u8, screen: []const u8) ![]u8 {
+    if (history.len == 0) return allocator.dupe(u8, screen);
+    if (screen.len == 0) return allocator.dupe(u8, history);
+    if (history[history.len - 1] == '\n') {
+        return std.fmt.allocPrint(allocator, "{s}{s}", .{ history, screen });
+    }
+    return std.fmt.allocPrint(allocator, "{s}\n{s}", .{ history, screen });
+}
+
+fn suffixAfter(before: []const u8, after: []const u8) ?[]const u8 {
+    if (after.len >= before.len and std.mem.startsWith(u8, after, before)) {
+        return after[before.len..];
+    }
+    const trimmed_before = std.mem.trimEnd(u8, before, "\n");
+    if (trimmed_before.len != 0 and after.len >= trimmed_before.len and std.mem.startsWith(u8, after, trimmed_before)) {
+        return after[trimmed_before.len..];
+    }
+    return null;
+}
+
+fn diffReply(
+    allocator: std.mem.Allocator,
+    history_before: []const u8,
+    screen_before: []const u8,
+    history_after: []const u8,
+    screen_after: []const u8,
+) !?[]u8 {
+    const full_before = try combineSnapshot(allocator, history_before, screen_before);
+    defer allocator.free(full_before);
+    const full_after = try combineSnapshot(allocator, history_after, screen_after);
+    defer allocator.free(full_after);
+
+    if (suffixAfter(full_before, full_after)) |tail| {
+        const trimmed = std.mem.trim(u8, tail, "\n");
+        return if (trimmed.len == 0) null else try allocator.dupe(u8, trimmed);
+    }
+
+    const history_tail: []const u8 = if (suffixAfter(history_before, history_after)) |tail|
+        std.mem.trim(u8, tail, "\n")
+    else if (!std.mem.eql(u8, history_before, history_after))
+        std.mem.trim(u8, history_after, "\n")
+    else
+        "";
+
+    const screen_tail: []const u8 = if (std.mem.eql(u8, screen_before, screen_after))
+        ""
+    else if (suffixAfter(screen_before, screen_after)) |tail|
+        std.mem.trim(u8, tail, "\n")
+    else
+        std.mem.trim(u8, screen_after, "\n");
+
+    const combined = try combineSnapshot(allocator, history_tail, screen_tail);
+    defer allocator.free(combined);
+    const trimmed = std.mem.trim(u8, combined, "\n");
+    return if (trimmed.len == 0) null else try allocator.dupe(u8, trimmed);
 }
 
 /// Lists the panes whose running program matches a configured agent command.
@@ -1303,11 +1363,12 @@ test "spawn --cmd cat and message --wait against a scripted daemon" {
         .{ .method = .@"pane.send", .reply = .{ .result = "{}" } },
         .{ .method = .@"pane.send", .reply = .{ .result = "{}" } },
         .{ .method = .@"window.list", .reply = .{ .result = windows } },
-        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"prompt$ \",\"truncated\":false}" } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"\",\"truncated\":false}" } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"$ cat\",\"truncated\":false}" } },
         .{ .method = .@"pane.send", .reply = .{ .result = "{}" } },
         .{ .method = .@"pane.send", .reply = .{ .result = "{}" } },
-        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"prompt$ \",\"truncated\":false}" } },
-        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"prompt$ [from agent ] ping\\npong\\n\",\"truncated\":false}" } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"$ cat\\n[from agent ] ping\\n[from agent ] ping\",\"truncated\":false}" } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"\",\"truncated\":false}" } },
     };
     var script: FakeDaemon.Script = .{ .steps = &steps };
     defer script.deinit(testing.allocator);
@@ -1334,7 +1395,56 @@ test "spawn --cmd cat and message --wait against a scripted daemon" {
     defer sent.deinit(testing.allocator);
     try testing.expect(sent.sent);
     const reply = sent.reply orelse return error.TestExpectedReply;
-    try testing.expect(std.mem.startsWith(u8, reply, "[from "));
-    try testing.expect(std.mem.indexOf(u8, reply, "pong") != null);
+    try testing.expectEqualStrings("[from agent ] ping\n[from agent ] ping", reply);
     try testing.expectEqual(@as(usize, steps.len), script.index);
+}
+
+test "message --wait returns history-only reply unchanged" {
+    const FakeDaemon = @import("test-server.zig");
+    const windows = "{\"revision\":1,\"windows\":[{\"window_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"title\":\"work\",\"tabs\":[{\"tab_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"panes\":[{\"pane_id\":\"22222222222222222222222222222222\",\"kind\":\"terminal\"}]}]}]}";
+    const steps = [_]FakeDaemon.Step{
+        .{ .method = .@"window.list", .reply = .{ .result = windows } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"prompt$ \",\"truncated\":false}" } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"prompt$ \",\"truncated\":false}" } },
+        .{ .method = .@"pane.send", .reply = .{ .result = "{}" } },
+        .{ .method = .@"pane.send", .reply = .{ .result = "{}" } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"prompt$ \",\"truncated\":false}" } },
+        .{ .method = .@"pane.read", .reply = .{ .result = "{\"text\":\"prompt$ [from agent ] ping\\npong\\n\",\"truncated\":false}" } },
+    };
+    var script: FakeDaemon.Script = .{ .steps = &steps };
+    defer script.deinit(testing.allocator);
+    var fake = FakeDaemon.Fake.init(testing.allocator, &script);
+    defer fake.deinit();
+    configure(testing.io, fake.connector());
+
+    var sent = try message(testing.allocator, .{
+        .pane = "22222222222222222222222222222222",
+        .text = "ping",
+        .wait = true,
+        .quiet_ms = 0,
+        .timeout_ms = 2000,
+    });
+    defer sent.deinit(testing.allocator);
+    try testing.expect(sent.sent);
+    const reply = sent.reply orelse return error.TestExpectedReply;
+    try testing.expectEqualStrings("[from agent ] ping\npong", reply);
+    try testing.expectEqual(@as(usize, steps.len), script.index);
+}
+
+test "diffReply handles visible screen, scrollback spillover and unchanged panes" {
+    const visible_only = try diffReply(testing.allocator, "", "$ cat", "", "$ cat\n[from agent ] hi\n[from agent ] hi");
+    defer if (visible_only) |text| testing.allocator.free(text);
+    try testing.expectEqualStrings("[from agent ] hi\n[from agent ] hi", visible_only.?);
+
+    const scrolled = try diffReply(testing.allocator, "old1", "old2\nprompt$ ", "old1\nold2\nprompt$ [from agent ] ping\nr1", "r2\nprompt$ ");
+    defer if (scrolled) |text| testing.allocator.free(text);
+    try testing.expectEqualStrings("[from agent ] ping\nr1\nr2\nprompt$ ", scrolled.?);
+
+    const unchanged = try diffReply(testing.allocator, "h1", "s1", "h1", "s1");
+    defer if (unchanged) |text| testing.allocator.free(text);
+    try testing.expect(unchanged == null);
+
+    const redrawn = try diffReply(testing.allocator, "", "old", "", "fresh answer");
+    defer if (redrawn) |text| testing.allocator.free(text);
+    try testing.expectEqualStrings("fresh answer", redrawn.?);
 }
