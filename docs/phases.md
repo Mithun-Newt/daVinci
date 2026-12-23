@@ -6,9 +6,9 @@ The build plan for daVinci: what to build, in what order, how, and when it count
 
 ## Start here
 
-Milestones A to E shipped as the v0.1.0 developer preview, and agent control (P19) shipped in Milestone F. **New work lives in [Milestone G: Open work](#milestone-g-open-work).** Every task there links an issue with its owned paths and acceptance checks, so you can start from it today.
+Milestones A to E shipped as the v0.1.0 developer preview, and agent control (P19) shipped in Milestone F. **New work lives in [Milestone G: Open work](#milestone-g-open-work)**, and where daVinci is going is [Milestone H: The agent workspace](#milestone-h-the-agent-workspace). Every task there links an issue with its owned paths and acceptance checks, so you can start from it today.
 
-1. Pick a `[ ]` task in Milestone G whose issue has no open PR. Phases P22 to P25 are open to contributors. P26 and P27 are the maintainer's.
+1. Pick a `[ ]` task in Milestone G or H whose issue has no open PR. Issues labelled `help wanted` are open to contributors. Issues labelled `maintainer` (P26, P27 and the interface tasks in H) are the maintainer's.
 2. Read `AGENTS.md`, the issue, and the doc for its area. Load the matching skill.
 3. Branch from fresh `main`, open a draft PR that says `Fixes #<issue>` and names the task ID, and keep to the issue's owned paths.
 4. Run `scripts/check` and report what you ran. Flip the task's checkbox in the same PR when its **Done when** passes.
@@ -77,6 +77,7 @@ Every feature must pass all five before it gets a task:
 | **E: Public** | Hardened, measured, signed, released | 15–16 |
 | **F: Agent-native** | An agent in a pane, with only `davinci mcp`, does anything a person can do in daVinci: panes, tabs, windows, settings, machines | 19 |
 | **G: Open work** | Every task links an issue; contributors build P22–P25 in parallel | 22–27 |
+| **H: The agent workspace** | An agent in a pane browses another machine's files, opens a page, shows a VM's screen and has its changes reviewed, all without a mouse; you follow it from your iPhone | 28–34 |
 
 Do not start polish for a later milestone while an earlier one is unproven.
 
@@ -90,6 +91,9 @@ P0 ─┬─ P1 PTY ───────┐
 P8–P12 ─ P13 settings ─ P14 install/update ─ P17 remote ─ P15 harden ─ P16 release ─ P18 later
 P16 ─ P19 agent control ─ P23 agent follow-ups
 P16 ─ P22 terminal fidelity, P24 reliability, P25 cleanup (parallel) ─ P27 1.0
+P28 foundations ─┬─ P29 files, P30 browser, P31 machines, P34 agents (parallel)
+                 ├─ P32 screens (experiment first)
+                 └─ P33 iPhone and iPad
 ```
 
 P1–P4 are fully parallel. P8, P9, P10 and P11 are parallel after P7.
@@ -582,16 +586,75 @@ The gates in [release](release.md) that v0.1.0 skipped.
 - [ ] **P27.3 Update feed keys.** Signed update feed keys held outside the repository.
 - [ ] **P27.4 1.0.** Needs: P27.1–P27.3. Done when: the release checklist passes and 1.0.0 is published.
 
+# Milestone H: The agent workspace
+
+Decided in [D105](decisions.md). daVinci becomes the place where people and their agents work: terminals, files, a browser and other machines' screens in one window, on any machine, all keyboard-first and all drivable by agents. Each task is one issue with owned paths and **Done when**. Issues labelled `help wanted` are open to contributors. Issues labelled `maintainer` are interface work.
+
+Order: P28 first, because it lands the contracts. Then P29, P30, P31 and P34 run in parallel. P32 starts as an experiment. P33 comes last.
+
+Two rules hold in every phase:
+- **Agent path in the same change.** A new surface ships with its MCP tools, CLI and endpoint methods, or it doesn't merge.
+- **Keyboard first.** Every action works without a mouse, using the shared keyboard model (P28.2).
+
+## P28 — Foundations
+
+- [ ] **P28.1 Pane kinds.** #822. Contract first. `files`, `screen` and `preview` panes persist and restore like terminals.
+- [ ] **P28.2 One keyboard model.** #823. Maintainer. Arrows, Return, Space, type to filter, Escape, ⌘[ and ⌘] mean the same thing in every non-terminal pane.
+- [ ] **P28.3 Agents read and act on every pane kind.** #824. `pane.read` and `pane.act`, plus a parity check per kind.
+
+## P29 — Files
+
+- [ ] **P29.1 Local listing engine.** #825. Model only: sort, filter, FSEvents, and 100,000 entries without blocking.
+- [ ] **P29.2 Remote listing over SFTP.** #826. The same model on any connected machine; hostile names can't escape.
+- [ ] **P29.3 Files pane view.** #827. Maintainer. Keyboard-first list, Quick Look on Space, open, reveal, copy path, drag a path into a terminal.
+- [ ] **P29.4 Copy and move between machines.** #828. Progress, cancel, and no overwrite without asking.
+- [ ] **P29.5 Agent tools.** #829. List, open, preview and copy through `davinci mcp`.
+
+## P30 — Browser
+
+- [ ] **P30.1 daVinci can be where links open.** #830. A setting sends every link to a browser pane.
+- [ ] **P30.2 History and bookmarks.** #831. Local, per profile, searchable from ⌘K; private panes record nothing.
+- [ ] **P30.3 Profiles.** #832. Separate website data stores, chosen per pane.
+- [ ] **P30.4 Agent page control.** #833. Read, click, type, navigate and capture, under consent.
+- [ ] **P30.5 Keyboard link hints.** #834. Maintainer. One key labels every link; typing a label activates it.
+
+## P31 — Linux, cloud and containers
+
+- [ ] **P31.1 Linux daemon.** #835. Needs a decision and a build PR first. A headless `davincid` for Linux x86_64 and arm64, from the same sources.
+- [ ] **P31.2 Install on Linux over SSH.** #836. Needs P31.1. The P17.2 flow for Linux machines.
+- [ ] **P31.3 Cloud machines.** #837. Instances come from the person's own provider CLI. No stored credentials, and no billed change without a named confirmation.
+- [ ] **P31.4 Containers and local VMs.** #838. Running containers and VMs open as machines with persistent panes.
+
+## P32 — Screens
+
+- [ ] **P32.1 RFB client core.** #839. Protocol and decoders, macOS Screen Sharing authentication, and a hostile-server fuzz run.
+- [ ] **P32.2 Tunnel over SSH.** #840. An `ssh -L` forward only while the pane exists.
+- [ ] **P32.3 Screen pane view and input.** #841. Maintainer. Needs P32.1 and P32.2. Retina frames; input only while focused.
+- [ ] **P32.4 Local Mac VMs.** #842. Needs a decision for the entitlement. A VM started through the Virtualization framework shows its display in a pane.
+- [ ] **P32.5 Agent eyes and hands.** #843. Needs P32.3. Capture and input through `davinci mcp`, under consent.
+
+## P33 — iPhone and iPad
+
+- [ ] **P33.1 Platform-neutral client core.** #844. `src/client` builds for iOS and iPadOS.
+- [ ] **P33.2 In-process SSH.** #849. Needs a dependency decision and a license notice. Keys in the iOS Keychain; host keys checked.
+- [ ] **P33.3 The app.** #845. Maintainer. Needs P33.1 and P33.2. Lists your Macs, attaches to panes, runs actions, and shows which agents need you.
+
+## P34 — Agents at the centre
+
+- [ ] **P34.1 Agent overview.** #846. Maintainer. Needs P22.3. Every agent pane on every machine: working, needs you, failed or done.
+- [ ] **P34.2 Review an agent's changes.** #847. The worktree diff as data; a comment on a line is typed to that agent.
+- [ ] **P34.3 Review pane view.** #848. Maintainer. Needs P34.2. A keyboard-first diff beside the agent's terminal.
+
 ## P18 — After the first public release, only if the product bar passes
 
-- [ ] **P18.0** iOS client, not planned. Keep `src/client/` and the protocol free of macOS-only code outside a platform layer; iOS would need an in-process SSH transport.
+- [x] **P18.0** iOS client. Moved to P33 by [D105](decisions.md).
 - [ ] **P18.1** Extensions as separate processes over the same API.
 - [ ] **P18.2** Local programmatic browser control with explicit consent. Replaced by P19.10.
 - [ ] **P18.3** Typed-character prediction for slow links, only if P17.4 measurements justify it.
 
 ## Never
 
-Other desktop platforms, accounts, remote desktop, cloud sync, telemetry, ads, paid tiers, a built-in AI provider, in-process plugins, a custom browser engine, an inbox.
+The app on other desktop platforms, our own terminal emulation engine, accounts, remote desktop outside an SSH tunnel (screen panes are tunnelled, D105), cloud sync, telemetry, ads, paid tiers, a built-in AI provider, in-process plugins, a custom browser engine, an inbox.
 
 ## Biggest risks
 

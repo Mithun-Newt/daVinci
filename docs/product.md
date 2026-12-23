@@ -2,9 +2,22 @@
 
 ## Purpose
 
-A fast, general-purpose terminal multiplexer that feels native to macOS. Free software, built by developers for developers.
+The workspace where you and your agents work, on the Mac. A multiplexer built for agents as much as for people: terminals, files, a browser and the screens of other machines in one window. Every surface persists, works from the keyboard, and can be driven by an agent. Free software, built by developers for developers.
 
 > **Your work is always there, and the tool is never in your way.**
+
+## Where daVinci is going
+
+Decided in [D105](decisions.md); the work is [Milestone H](phases.md#milestone-h-the-agent-workspace).
+
+- **Agent-first multiplexer.** Agents are first-class users, not an add-on. Anything a person can do, an agent can do through `davinci mcp`, the CLI or the app endpoint. Agents run in panes, in their own worktrees, and you see and review what they do.
+- **More than terminals.** A pane is a terminal, a browser, a files pane, a screen or a preview. Each kind splits, moves, zooms, closes and undoes the same way.
+  - **Files:** a themed, keyboard-first file browser for this Mac and every connected machine. It is not an editor and not a Finder clone.
+  - **Browser:** a real WebKit browser you can use, not only for localhost. No custom engine.
+  - **Screens:** the desktop of another Mac or a VM, through its own screen sharing, tunnelled over the SSH connection.
+- **Keyboard first.** Every pane kind moves with the arrows, opens with Return, previews with Space and filters by typing. The mouse is optional everywhere.
+- **Your machines, anywhere.** Macs, Linux servers, cloud VMs, containers and local VMs are all machines. daVinci keeps no cloud account: it uses the provider tools you already have.
+- **Mac only.** The app is built only for macOS. The daemon also runs headless on Linux, so cloud machines work. A companion app for iPhone and iPad controls your Macs; it is a client, never a standalone terminal. Anyone can fork daVinci for their own purposes.
 
 ## Principles
 
@@ -27,7 +40,7 @@ The complexity belongs in the daemon. New features must pass the product bar in 
 - A CLI for creating, listing, attaching to and controlling sessions.
 - Browser panes beside terminals, in the same tabs and splits.
 - Remote machines: control terminals and transfer files on many other Macs over SSH. See [remote](remote.md).
-- Agent-native: agents read the app's state and use every action and setting a person can, through the CLI and an MCP server. A person can ask daVinci for something, spoken or typed, and it's done with their own model. See [agents](agents.md).
+- Agent-native: agents read the app's state and use every action and setting a person can, through the CLI and an MCP server. See [agents](agents.md).
 
 ## Browser panes
 
@@ -57,9 +70,11 @@ Normal panes share a persistent daVinci website profile; a private pane uses a n
 
 **V1:** local macOS sessions, tabs, splits, scrollback, search, selection, undo close, shell integration, remote Macs over SSH, IME, themes, shortcuts, CLI, saved layouts, browser panes.
 
-**Later:** daemon live-upgrade, extensions as separate processes, agent control, Ask daVinci and acting in other apps (Milestone F).
+**Next:** the agent workspace (Milestone H): files, browser, screen and preview panes, Linux and cloud machines, review of agents' changes, and the iPhone and iPad app.
 
-**Not planned:** other desktop platforms, a custom browser engine or web-rendered terminal, built-in model provider (Ask uses the person's own), cloud account, telemetry by default, or a general IDE.
+**Later:** daemon live-upgrade, extensions as separate processes.
+
+**Not planned:** the app on other desktop platforms, our own terminal emulation engine, a custom browser engine or web-rendered terminal, a built-in model provider, a cloud account, telemetry by default, a code editor or a general IDE.
 
 ## Defaults
 

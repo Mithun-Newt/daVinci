@@ -15,7 +15,7 @@ The other Mac runs the same per-user daemon. Programs live there, so they contin
 - **Agent choice.** Settings › Remote Hosts chooses where `ssh` finds keys: System (the socket launchd gave the app), None (key files only) or a custom socket. The choice becomes `SSH_AUTH_SOCK` for new ssh processes. The live footnote reports only the agent's key count, never key text.
 - **Same protocol.** `davincid bridge` copies bytes between SSH's stdin/stdout and the local socket. It parses nothing and prints nothing else to stdout.
 - **A window belongs to one machine.** Its tabs, splits and new shells are there. The title shows the machine. Layout is stored by that machine's daemon.
-- **Mac to Mac only** for now.
+- **Mac to Mac** today. A headless Linux daemon, cloud machines, containers and screen panes are planned in Milestone H ([D105](decisions.md)).
 - Reachability is outside daVinci: same network, public SSH host, or a private network the users already run. We do not traverse NAT.
 
 ## User flow

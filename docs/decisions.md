@@ -2723,3 +2723,19 @@ built. If it is added later:
 - **Kept.** Everything in P19: the app endpoint, the action catalog, settings as data, consent, the CLI, `davinci mcp`, the skill and setup. These are the agent surface.
 - **Consequences.** D89, D92, D96, D97, D98, D99 and the draft D102 describe removed features and stay only as history; D88, D90 and D91 still hold for agent control. A config file that still holds `ask.*` keys loads, and those keys are ignored. Issues about Ask or whole-Mac control are closed as not planned.
 - **Revisit when.** A new proposal, as an issue plus a decision, shows a problem developers hit every week that agent control in panes does not solve.
+
+## D105 — The agent workspace
+
+**Accepted 2026-12-23.** daVinci becomes the workspace where people and their agents work on the Mac, not only a terminal multiplexer. The work is Milestone H in [phases](phases.md).
+- **Agent-first.** daVinci is a multiplexer for agents as much as for people. Every surface gets an agent path in the same change that adds it, and the parity check enforces this.
+- **New pane kinds.** `files`, `screen` and `preview` join `terminal` and `browser`. Each persists through the daemon's layout and obeys the same split, move, zoom, close and undo rules.
+- **Keyboard first.** One keyboard model across all non-terminal panes (arrows, Return, Space, type to filter, Escape, ⌘[ and ⌘]). The mouse is never required.
+- **Files** is a themed file browser for this Mac and connected machines. It is not an editor and not a Finder clone; Quick Look does the previews.
+- **Browser** is widened from "localhost and docs" to a browser people can use: any link can open here by choice, with history, bookmarks and profiles. It stays WebKit, and its limits (no Safari extensions, limited passkeys, no iCloud Keychain autofill) are shown in the pane.
+- **Screens** reverses "remote desktop" in *Never*, narrowly. A screen pane shows another Mac's or a VM's own screen sharing (RFB), tunnelled through that machine's existing SSH connection and only while the pane exists. daVinci adds no listener, relay or account. Remote screens are untrusted input, like terminal output.
+- **Machines** extends "Mac to Mac only". The daemon gains a headless Linux build, so Linux servers and cloud VMs are machines. Cloud instances are found through the provider CLI the person already has; daVinci stores no cloud credentials and never creates or deletes a billed resource without a named confirmation.
+- **iPhone and iPad** reverses P18.0. A companion app connects to the person's Macs over SSH and attaches to their panes. It is a client, never a standalone terminal. It needs an in-process SSH library, which needs its own dependency decision.
+- **Mac only, still.** The app stays macOS only. Linux is a headless daemon target, and iOS and iPadOS are a client.
+- **Not changed.** No custom terminal emulation engine (libghostty-vt stays, D2), no custom browser engine, no code editor, no accounts, no telemetry.
+- **Consequences.** `PaneKind` and the C ABI grow (contract PRs first). The design rule against iOS and iPadOS surfaces in Settings is lifted when P33 lands. Rule 7 is unchanged: the daemon links no AppKit or WebKit on any platform, and screen and browser work lives in the app.
+- **Revisit when.** A pane kind fails the product bar after its first release, or keeping the Linux daemon costs more than the cloud workflows it enables.
