@@ -8,7 +8,7 @@ enum ChromeChecks {
         menuStructureChecks(check)
         validationChecks(check)
         aboutChecks(check)
-        firstRunGateChecks(check)
+        windowChecks(check)
         failureChecks(check)
         restorationChecks(check)
         themeChecks(check)
@@ -222,53 +222,9 @@ enum ChromeChecks {
         )
     }
 
-    // MARK: - First run
+    // MARK: - Window
 
-    private static func firstRunGateChecks(_ check: (String, Bool) -> Void) {
-        // One fixed suite, cleaned before and after, so a run adds no random
-        // plist and two runs cannot see each other's state.
-        let suite = "davinci.chrome.test"
-        guard let defaults = UserDefaults(suiteName: suite) else {
-            check("chrome: the test preferences suite exists", false)
-            return
-        }
-        defaults.removePersistentDomain(forName: suite)
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-        }
-
-        let gate = FirstRunGate(defaults: defaults)
-        check("chrome: a fresh profile is a first run", gate.isFirstRun)
-        gate.complete()
-        check("chrome: completing first run is remembered", !gate.isFirstRun)
-        gate.reset()
-        check("chrome: a reset profile is a first run again", gate.isFirstRun)
-
-        let view = FirstRunView()
-        view.frame = NSRect(x: 0, y: 0, width: 900, height: 560)
-        view.layout()
-        check(
-            "chrome: the first-run card explains the daemon and starts a shell",
-            view.titleLabel.stringValue == "Welcome to daVinci"
-                && view.detailLabel.stringValue.contains("background daemon")
-                && view.detailLabel.stringValue.contains("session")
-                && view.actionButton.title == "Start a Shell"
-                && view.actionButton.keyEquivalent == "\r"
-        )
-        var started = 0
-        view.onStart = { started += 1 }
-        view.actionButton.performClick(nil)
-        check("chrome: the first-run button starts exactly one shell", started == 1)
-        check("chrome: the first-run view is showing before start", view.isShowing)
-        view.start()
-        check("chrome: Command-N on the welcome starts the shell", started == 2)
-        view.hide()
-        check("chrome: a dismissed welcome is not showing", !view.isShowing)
-        view.start()
-        check("chrome: a dismissed welcome cannot start a second shell", started == 2)
-        view.show()
-        check("chrome: the welcome can be shown again", view.isShowing && !view.isHidden)
-
+    private static func windowChecks(_ check: (String, Bool) -> Void) {
         let window = AppWindow.make(version: "test")
         check(
             "chrome: the window has a unified transparent title bar",

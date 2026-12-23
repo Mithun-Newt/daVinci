@@ -11,7 +11,6 @@ enum PointerChecks {
         quickConnectClearButtonChecks(check)
         findBarChecks(check)
         coverChecks(check)
-        firstRunButtonChecks(check)
         chromeProseChecks(check)
     }
 
@@ -157,56 +156,6 @@ enum PointerChecks {
         failure.removeFromSuperview()
         check(
             "pointer: the terminal gets its whole I-beam back once the banner goes",
-            terminal.installedCursorRegions() == terminal.cursorRegions()
-        )
-    }
-
-    /// The first-run welcome lies over the window's terminal. A click on its
-    /// Start button hit-tests as the button, and the welcome installs the
-    /// arrow over the button rather than leaving the grid's I-beam there.
-    private static func firstRunButtonChecks(_ check: (String, Bool) -> Void) {
-        let window = makeWindow()
-        defer { window.orderOut(nil) }
-        guard let content = window.contentView else { return }
-        let terminal = TerminalView(frame: content.bounds)
-        content.addSubview(terminal)
-        let welcome = FirstRunView()
-        welcome.frame = content.bounds
-        content.addSubview(welcome)
-        content.layoutSubtreeIfNeeded()
-
-        let button = welcome.actionButton
-        let centre = button.convert(
-            NSPoint(x: button.bounds.midX, y: button.bounds.midY),
-            to: content
-        )
-        let hit = content.hitTest(centre)
-        check(
-            "pointer: a click at the Start button centre finds the button",
-            hit === button || hit?.isDescendant(of: button) == true
-        )
-        welcome.resetCursorRects()
-        let buttonCentre = welcome.convert(centre, from: content)
-        check(
-            "pointer: the welcome installs the arrow over the Start button",
-            welcome.installedCursorRects.contains {
-                $0.cursor == .arrow && $0.rect.contains(buttonCentre)
-            }
-        )
-        check(
-            "pointer: the first-run welcome takes the terminal's whole I-beam",
-            terminal.installedCursorRegions().isEmpty
-        )
-
-        welcome.isHidden = true
-        check(
-            "pointer: a hidden welcome gives the terminal its I-beam back",
-            terminal.installedCursorRegions() == terminal.cursorRegions()
-        )
-        welcome.isHidden = false
-        welcome.removeFromSuperview()
-        check(
-            "pointer: a removed welcome leaves the whole I-beam behind",
             terminal.installedCursorRegions() == terminal.cursorRegions()
         )
     }

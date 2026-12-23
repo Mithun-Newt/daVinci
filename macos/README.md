@@ -72,10 +72,8 @@ fallback and window restoration.
   `davinci.shortcut.action` or `davinci.menu.command` notifications; the chrome
   never reaches into a pane. Edit keeps the responder-chain actions, so Copy and
   Paste are enabled only when the focused view offers them.
-- `FirstRunGate` remembers the first launch. On that launch `FirstRunView`
-  explains the daemon/session model and its one button starts the shell; later
-  launches attach directly. The gate is injectable, so the app test runner never
-  changes a user's first-run state.
+- Every launch, first or not, attaches directly: a cold profile opens with one
+  shell pane, never a welcome screen.
 - `TerminalFailure` names daemon-down, version-mismatch and remote-unreachable
   states. `TerminalWindowSession` shows the same overlay for each and binds its
   Retry/Reconnect button to a fresh connection attempt.

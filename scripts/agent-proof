@@ -116,7 +116,7 @@ env -i \
   PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
   DAVINCI_PROFILE=dev DAVINCI_STATE_DIR="$state" DAVINCI_SOCKET="$DAVINCI_SOCKET" \
   DAVINCI_DEV_APP_NAME="$app_name" DAVINCI_DEV_BUNDLE_ID="$DAVINCI_DEV_BUNDLE_ID" \
-  "$exe" -ApplePersistenceIgnoreState YES -davinci.firstRun.completed YES >>"$log" 2>&1 &
+  "$exe" -ApplePersistenceIgnoreState YES >>"$log" 2>&1 &
 app_pid=$!
 
 wait_count=0

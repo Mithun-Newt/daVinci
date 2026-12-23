@@ -127,8 +127,8 @@ is the only check for those surfaces.
 It writes the appearance into `$DAVINCI_STATE_DIR/config.toml`, launches only
 the bundle at `zig-out/dev/$DAVINCI_DEV_APP_NAME.app`, and on exit terminates
 that app and daemons started from the same bundle. It never quits, signals or
-types into another process. A cold profile starts on the welcome surface; the
-tool presses its one button so the header checks have a pane to measure. Real
+types into another process. A cold profile opens with one pane, so the header
+checks always have a pane to measure. Real
 mouse events are posted only with `--click`, only after the element at the
 point is verified to belong to the app, and the pointer is put back
 afterwards.

@@ -390,18 +390,11 @@ func clickElement(
     return nil
 }
 
-// MARK: - First run
+// MARK: - First pane
 
-/// A cold profile starts on the welcome surface, which has no panes yet.
-/// Pressing its only button is the same choice a person makes, and it gives
-/// the header checks a real pane to measure.
-func startFirstRunIfNeeded(_ window: AXUIElement) {
-    if firstElement(withIdentifier: "pane.card", in: window) != nil { return }
-    let button = descendants(window).first {
-        role($0) == kAXButtonRole && title($0) == "Start a Shell"
-    }
-    guard let button else { return }
-    _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+/// Every launch opens with a pane; wait for it so the header checks have a
+/// real pane to measure.
+func waitForFirstPane(_ window: AXUIElement) {
     _ = waitFor({ firstElement(withIdentifier: "pane.card", in: window) != nil }, seconds: 20)
 }
 
@@ -1666,7 +1659,7 @@ if let existingWindow = window {
     normalizeWindow(existingWindow, application: application)
     if let current = applicationWindow(application) {
         window = current
-        startFirstRunIfNeeded(current)
+        waitForFirstPane(current)
         // The header's path arrives with the daemon's pane info; wait for a
         // complete header before measuring it.
         _ = waitFor({

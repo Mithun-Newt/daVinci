@@ -214,7 +214,6 @@ public final class TerminalWindowSession: NSObject {
 
     public let containerView = NSView(frame: .zero)
     public let contentView: NSView = PaneContentView(frame: .zero)
-    public let firstRunView = FirstRunView()
     public let paneView: TerminalPaneView
     public let client: DavinciClient
     public let endpoint: Endpoint
@@ -340,7 +339,6 @@ public final class TerminalWindowSession: NSObject {
 
         contentView.autoresizingMask = [.width, .height]
         containerView.addSubview(contentView)
-        containerView.addSubview(firstRunView)
         paneView.frame = contentView.bounds
         paneView.autoresizingMask = [.width, .height]
         // A pane is only shown inside a workspace card. Until the first
@@ -348,7 +346,6 @@ public final class TerminalWindowSession: NSObject {
         // terminal can flash with a smaller inset than the pane gap.
         paneView.isHidden = true
         contentView.addSubview(paneView)
-        firstRunView.isHidden = true
 
         client.setWakeHandler { [weak self] in
             self?.refreshAll()
@@ -386,10 +383,8 @@ public final class TerminalWindowSession: NSObject {
         containerView.autoresizingMask = [.width, .height]
         window.contentView = containerView
         let bounds = containerView.bounds
-        for child in [contentView, firstRunView] {
-            child.frame = bounds
-            child.autoresizingMask = [.width, .height]
-        }
+        contentView.frame = bounds
+        contentView.autoresizingMask = [.width, .height]
         containerView.layoutSubtreeIfNeeded()
         window.layoutIfNeeded()
         applyWindowBase()
@@ -408,13 +403,6 @@ public final class TerminalWindowSession: NSObject {
         for workspace in tabWorkspaces.values {
             workspace.view.windowButtonsFrame = chrome?.buttonsFrame(in: workspace.view)
         }
-    }
-
-    /// Show the first-run explanation instead of connecting straight away. The
-    /// one button starts a shell; it is the only choice on a cold launch.
-    public func showFirstRun(onStart: @escaping () -> Void) {
-        firstRunView.onStart = onStart
-        firstRunView.show()
     }
 
     /// Reachable from a test hook and from a remote connection failure. The
@@ -631,7 +619,6 @@ public final class TerminalWindowSession: NSObject {
     public func start() {
         guard !started else { return }
         started = true
-        firstRunView.hide()
         scheduleConnectingToast()
         let client = self.client
         let endpoint = self.endpoint

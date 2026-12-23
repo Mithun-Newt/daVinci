@@ -353,18 +353,6 @@ public enum DesignTokens {
         public static let windowMinimum = NSSize(width: 640, height: 420)
     }
 
-    /// The first-run empty state. Its empty-state recipe is larger than the
-    /// generic one because it carries the app icon and one explanation.
-    public enum FirstRun {
-        public static let icon: CGFloat = 72
-        public static let textWidth: CGFloat = 340
-        public static let iconToTitle: CGFloat = 14
-        public static let detailToButton: CGFloat = 20
-        public static let buttonToHint: CGFloat = 10
-        public static let centerOffset: CGFloat = 16
-        public static let horizontalMargin: CGFloat = 48
-    }
-
     /// Text bounds that are part of the contract rather than a protocol
     /// constant. They count characters after cleaning.
     public enum Limit {

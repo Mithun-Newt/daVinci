@@ -566,7 +566,6 @@ enum DesignRenderChecks {
                 ("find-bar", renderFindBar(appearance: appearance)),
                 ("find-match", renderFindMatch(appearance: appearance)),
                 ("rename-sheet", renderRenameSheet(appearance: appearance)),
-                ("first-run", renderFirstRun(appearance: appearance)),
                 ("failure-banner", renderFailure(.exited(.exited(code: 0)), appearance: appearance)),
                 ("failure-full", renderFailure(.daemonLost, appearance: appearance)),
                 ("undo-toast", renderUndoToast(appearance: appearance)),
@@ -2256,16 +2255,6 @@ enum DesignRenderChecks {
             terminal.needsDisplay = true
             terminal.displayIfNeeded()
         }
-    }
-
-    static func renderFirstRun(appearance: Appearance) -> Shot {
-        let size = NSRect(x: 0, y: 0, width: 520, height: 320)
-        let container = surface(size, appearance: appearance, fill: .windowBackgroundColor)
-        let view = FirstRunView()
-        view.frame = container.bounds
-        container.addSubview(view)
-        view.layoutSubtreeIfNeeded()
-        return snapshot(container, appearance: appearance)
     }
 
     static func renderFindBar(appearance: Appearance) -> Shot {

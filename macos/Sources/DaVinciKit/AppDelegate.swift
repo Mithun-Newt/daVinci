@@ -30,7 +30,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var askStatusItem: AskStatusItem?
     private var extraHideDelegates: [ObjectIdentifier: WindowHideDelegate] = [:]
     private var restoration: WindowRestorationController?
-    private var firstRunGate = FirstRunGate()
     private let configWrite = ConfigWriteService()
     private let launchAgentQueue = DispatchQueue(label: "davinci.launch-agent")
 
@@ -120,14 +119,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
             terminalSession = session
             if !quitsAfterLaunch {
-                if firstRunGate.isFirstRun {
-                    session.showFirstRun { [weak self, weak session] in
-                        self?.firstRunGate.complete()
-                        session?.start()
-                    }
-                } else {
-                    session.start()
-                }
+                session.start()
             }
         } else {
             let overlay = TerminalStatusOverlay()
@@ -149,9 +141,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         restoration.restore()
         self.restoration = restoration
 
-        // A first run always shows its welcome; otherwise the user may start
-        // with sessions running and no window until File > New Window.
-        let showsWindow = quitsAfterLaunch || firstRunGate.isFirstRun
+        let showsWindow = quitsAfterLaunch
             || (configStore?.config.showWindowOnLaunch ?? true)
         if showsWindow {
             window.makeKeyAndOrderFront(nil)
@@ -163,13 +153,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             NSApp.activate()
         }
         if !quitsAfterLaunch {
-            // The welcome keeps focus so Return starts the shell rather than
-            // typing into a terminal that is not connected yet.
-            if let firstRun = terminalSession?.firstRunView, firstRun.isShowing {
-                window.makeFirstResponder(firstRun)
-            } else {
-                window.makeFirstResponder(terminalSession?.paneView)
-            }
+            window.makeFirstResponder(terminalSession?.paneView)
             terminalSession?.paneView.refresh()
         }
 
@@ -519,20 +503,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func openMainWindow() {
-        if let firstRun = terminalSession?.firstRunView, firstRun.isShowing {
-            firstRun.start()
-            return
-        }
         openWindow()
     }
 
     private func newSession() {
         guard let session = activeTerminalSession else { return }
-        if session.firstRunView.isShowing {
-            session.firstRunView.start()
-        } else {
-            session.newTab()
-        }
+        session.newTab()
     }
 
     private func selectSession(_ number: Int) {

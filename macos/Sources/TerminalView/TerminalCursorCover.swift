@@ -9,7 +9,7 @@ import AppKit
 public protocol TerminalCursorCover: NSView {}
 
 /// A chrome overlay with no editable text that floats over terminals, such as
-/// the first-run welcome or a failure banner. It takes the arrow over its whole
+/// a failure banner or the undo toast. It takes the arrow over its whole
 /// frame, and tells the terminals underneath to rebuild their cursor rects
 /// whenever it appears, moves, resizes or goes, so no overlay has to remember.
 ///

@@ -920,18 +920,6 @@ panel, the field capsule and the selected row stay concentric.
 | `Find.matchRadius` | 5 | a match highlight's corner radius, clamped to half its height |
 | `Find.matchBorderWidth` | 0.5 | a match outline's thickness |
 
-### First run
-
-| Token | Value | Use |
-|---|---|---|
-| `FirstRun.icon` | 72 | the app icon above the welcome title |
-| `FirstRun.textWidth` | 340 | the explanation's preferred width |
-| `FirstRun.iconToTitle` | 14 | icon to title |
-| `FirstRun.detailToButton` | 20 | explanation to the button |
-| `FirstRun.buttonToHint` | 10 | button to the key hint |
-| `FirstRun.centerOffset` | 16 | the stack's optical centre above the middle |
-| `FirstRun.horizontalMargin` | 48 | minimum side margin in a narrow window |
-
 ### Ask
 
 Tokens `DesignTokens.Ask` (P20.2) for the Ask talk key and partial speech.
@@ -1651,8 +1639,7 @@ settles in about 0.4 s; the token is the pace people perceive.
   grid take the I-beam. AppKit does not clip a view's cursor rects to the
   views drawn above it, so a terminal cuts two things out of its I-beam: every
   `TerminalCursorCover` in its window and every visible subview of its own
-  (the find bar). The first-run welcome, `PaneFailureOverlay` and
-  `UndoToastView` derive from `TerminalCursorCoverView`, which draws nothing:
+  (the find bar). `PaneFailureOverlay` and `UndoToastView` derive from `TerminalCursorCoverView`, which draws nothing:
   it installs the arrow over its frame and asks the terminals to rebuild
   their cursor rects when it appears, moves, resizes or goes. Chrome prose is
   never selectable.
