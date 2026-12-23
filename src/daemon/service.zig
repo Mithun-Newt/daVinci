@@ -1731,8 +1731,10 @@ fn readThemeParams(params: std.json.ObjectMap) ?terminal.Theme {
     const scheme: terminal.ColorScheme = std.meta.stringToEnum(terminal.ColorScheme, scheme_text) orelse return null;
 
     const palette_value = params.get("palette") orelse return null;
-    if (palette_value != .array or palette_value.array.items.len != 16) return null;
-    var palette: [16]terminal.ThemeColor = undefined;
+    if (palette_value != .array) return null;
+    const count = palette_value.array.items.len;
+    if (count < terminal.Theme.min_palette_len or count > terminal.Theme.max_palette_len) return null;
+    var palette: [terminal.Theme.max_palette_len]terminal.ThemeColor = @splat(.{ .r = 0, .g = 0, .b = 0 });
     for (palette_value.array.items, 0..) |entry, index| {
         if (entry != .string) return null;
         palette[index] = parseThemeColor(entry.string) orelse return null;
@@ -1743,6 +1745,7 @@ fn readThemeParams(params: std.json.ObjectMap) ?terminal.Theme {
         .background = background,
         .cursor = cursor,
         .palette = palette,
+        .palette_len = @intCast(count),
         .scheme = scheme,
     };
 }
@@ -1761,13 +1764,15 @@ fn parseThemeColor(text: []const u8) ?terminal.ThemeColor {
 }
 
 fn themeFromRecord(record: persist.ThemeRecord) terminal.Theme {
-    var palette: [16]terminal.ThemeColor = undefined;
-    for (record.palette, 0..) |color, index| palette[index] = .{ .r = color.r, .g = color.g, .b = color.b };
+    var palette: [terminal.Theme.max_palette_len]terminal.ThemeColor = @splat(.{ .r = 0, .g = 0, .b = 0 });
+    const slice = record.paletteSlice();
+    for (slice, 0..) |color, index| palette[index] = .{ .r = color.r, .g = color.g, .b = color.b };
     return .{
         .foreground = .{ .r = record.foreground.r, .g = record.foreground.g, .b = record.foreground.b },
         .background = .{ .r = record.background.r, .g = record.background.g, .b = record.background.b },
         .cursor = .{ .r = record.cursor.r, .g = record.cursor.g, .b = record.cursor.b },
         .palette = palette,
+        .palette_len = @intCast(slice.len),
         .scheme = switch (record.scheme) {
             .light => .light,
             .dark => .dark,
@@ -1776,13 +1781,15 @@ fn themeFromRecord(record: persist.ThemeRecord) terminal.Theme {
 }
 
 fn themeRecord(value: terminal.Theme) persist.ThemeRecord {
-    var palette: [16]persist.ThemeColor = undefined;
-    for (value.palette, 0..) |color, index| palette[index] = .{ .r = color.r, .g = color.g, .b = color.b };
+    var palette: [persist.ThemeRecord.max_palette_len]persist.ThemeColor = @splat(.{ .r = 0, .g = 0, .b = 0 });
+    const slice = value.paletteSlice();
+    for (slice, 0..) |color, index| palette[index] = .{ .r = color.r, .g = color.g, .b = color.b };
     return .{
         .foreground = .{ .r = value.foreground.r, .g = value.foreground.g, .b = value.foreground.b },
         .background = .{ .r = value.background.r, .g = value.background.g, .b = value.background.b },
         .cursor = .{ .r = value.cursor.r, .g = value.cursor.g, .b = value.cursor.b },
         .palette = palette,
+        .palette_len = @intCast(slice.len),
         .scheme = switch (value.scheme) {
             .light => .light,
             .dark => .dark,
@@ -3081,11 +3088,11 @@ fn waitForScreen(service: *Service, pane: *panes.Pane, needle: []const u8) !void
     return error.Timeout;
 }
 
-const test_theme: terminal.Theme = .{
-    .foreground = .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
-    .background = .{ .r = 0x1C, .g = 0x1C, .b = 0x1C },
-    .cursor = .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
-    .palette = .{
+const test_theme: terminal.Theme = terminal.Theme.initAnsi(
+    .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
+    .{ .r = 0x1C, .g = 0x1C, .b = 0x1C },
+    .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
+    .{
         .{ .r = 0x01, .g = 0x02, .b = 0x03 },
         .{ .r = 0x11, .g = 0x12, .b = 0x13 },
         .{ .r = 0x21, .g = 0x22, .b = 0x23 },
@@ -3103,8 +3110,8 @@ const test_theme: terminal.Theme = .{
         .{ .r = 0xE1, .g = 0xE2, .b = 0xE3 },
         .{ .r = 0xF1, .g = 0xF2, .b = 0xF3 },
     },
-    .scheme = .dark,
-};
+    .dark,
+);
 
 const theme_request = "{\"request_id\":20,\"method\":\"theme.set\",\"params\":{\"foreground\":\"#e6e9ec\",\"background\":\"#1c1c1c\",\"cursor\":\"#7fd1c1\",\"palette\":[\"#010203\",\"#111213\",\"#212223\",\"#313233\",\"#414243\",\"#515253\",\"#616263\",\"#717273\",\"#818283\",\"#919293\",\"#a1a2a3\",\"#b1b2b3\",\"#c1c2c3\",\"#d1d2d3\",\"#e1e2e3\",\"#f1f2f3\"],\"scheme\":\"dark\"}}";
 
@@ -3619,4 +3626,102 @@ test "a persisted theme answers a pane created before any client connects" {
     try rawDescriptor(opened.slave);
     _ = try service.adoptDevicePane(model.Id.fromInt(0x77), opened.pty);
     try expectSlaveReply(&service, opened.slave, "\x1b]11;?\x1b\\", "\x1b]11;rgb:1c1c/1c1c/1c1c\x1b\\");
+}
+
+fn buildThemeRequest(allocator: std.mem.Allocator, request_id: u64, count: usize) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var head_buf: [256]u8 = undefined;
+    const head = try std.fmt.bufPrint(
+        &head_buf,
+        "{{\"request_id\":{d},\"method\":\"theme.set\",\"params\":{{\"foreground\":\"#e6e9ec\",\"background\":\"#1c1c1c\",\"cursor\":\"#7fd1c1\",\"palette\":[",
+        .{request_id},
+    );
+    try out.appendSlice(allocator, head);
+    for (0..count) |i| {
+        if (i != 0) try out.append(allocator, ',');
+        const color = switch (i) {
+            16 => "\"#123456\"",
+            232 => "\"#deadbe\"",
+            255 => "\"#cafe42\"",
+            else => "\"#010203\"",
+        };
+        try out.appendSlice(allocator, color);
+    }
+    try out.appendSlice(allocator, "],\"scheme\":\"dark\"}}");
+    return out.toOwnedSlice(allocator);
+}
+
+test "theme.set accepts 256 palette entries, answers OSC 4 for 16-255, persists and rejects invalid counts" {
+    var home: [64:0]u8 = undefined;
+    const template = "/private/tmp/davinci-theme256.XXXXXX";
+    @memcpy(home[0..template.len], template);
+    home[template.len] = 0;
+    const made = mkdtemp(&home) orelse return error.TempDirectory;
+    const home_path = std.mem.span(made);
+    defer std.Io.Dir.cwd().deleteTree(testing.io, home_path) catch {};
+
+    {
+        const listener = try socket.Listener.open(home_path, 4);
+        const state_fd = try openStateDir(home_path);
+        defer _ = c.close(state_fd);
+        var spawner: MultiDeviceSpawn = .{};
+        defer spawner.deinit();
+        var service = try Service.init(testing.allocator, listener, .{
+            .daemon_id = @splat(5),
+            .spawn = .{ .context = &spawner, .run = MultiDeviceSpawn.run },
+            .theme_store = persist.ThemeStore.init(state_fd),
+        });
+        defer service.deinit();
+        const client = try openTestClient(&service, home_path);
+        defer _ = c.close(client);
+
+        var buffer: [8192]u8 = undefined;
+        {
+            const parsed = try callControl(&service, client, &buffer, "{\"request_id\":1,\"method\":\"window.create\",\"params\":{}}");
+            defer parsed.deinit();
+            try testing.expect(parsed.value.object.get("result") != null);
+        }
+        try rawDescriptor(spawner.slaves[0]);
+
+        const req_256 = try buildThemeRequest(testing.allocator, 20, 256);
+        defer testing.allocator.free(req_256);
+        {
+            const declared = try callControl(&service, client, &buffer, req_256);
+            defer declared.deinit();
+            try testing.expect(declared.value.object.get("result") != null);
+        }
+
+        try expectSlaveReply(&service, spawner.slaves[0], "\x1b]4;16;?\x1b\\", "\x1b]4;16;rgb:1212/3434/5656\x1b\\");
+        try expectSlaveReply(&service, spawner.slaves[0], "\x1b]4;232;?\x1b\\", "\x1b]4;232;rgb:dede/adad/bebe\x1b\\");
+        try expectSlaveReply(&service, spawner.slaves[0], "\x1b]4;255;?\x1b\\", "\x1b]4;255;rgb:caca/fefe/4242\x1b\\");
+
+        // Invalid lengths (15 and 257) return invalid_params and leave the active 256-entry theme intact.
+        for ([_]usize{ 15, 257 }, 0..) |bad_len, idx| {
+            const bad_req = try buildThemeRequest(testing.allocator, 30 + idx, bad_len);
+            defer testing.allocator.free(bad_req);
+            const rejected = try callControl(&service, client, &buffer, bad_req);
+            defer rejected.deinit();
+            try expectResultCode(rejected, "invalid_params");
+        }
+        try expectSlaveReply(&service, spawner.slaves[0], "\x1b]4;232;?\x1b\\", "\x1b]4;232;rgb:dede/adad/bebe\x1b\\");
+    }
+
+    // Restarting the daemon restores all 256 palette entries before any client connects.
+    const listener = try socket.Listener.open(home_path, 4);
+    const state_fd = try openStateDir(home_path);
+    defer _ = c.close(state_fd);
+    var service = try Service.init(testing.allocator, listener, .{
+        .daemon_id = @splat(6),
+        .theme_store = persist.ThemeStore.init(state_fd),
+    });
+    defer service.deinit();
+    try testing.expectEqual(ThemeLoad.loaded, service.themeLoad());
+
+    const opened = try pty.Pty.openWithSlave(.{ .cols = 80, .rows = 24 }, null);
+    defer _ = c.close(opened.slave);
+    try rawDescriptor(opened.slave);
+    _ = try service.adoptDevicePane(model.Id.fromInt(0x78), opened.pty);
+    try expectSlaveReply(&service, opened.slave, "\x1b]4;232;?\x1b\\", "\x1b]4;232;rgb:dede/adad/bebe\x1b\\");
+    try expectSlaveReply(&service, opened.slave, "\x1b]4;255;?\x1b\\", "\x1b]4;255;rgb:caca/fefe/4242\x1b\\");
 }

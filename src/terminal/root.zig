@@ -758,6 +758,10 @@ const Core = struct {
     /// Effective light/dark scheme. The queued mirror of this value lives on
     /// the queue because that is the callback userdata on that path.
     scheme: theme.Scheme = .light,
+    /// Engine's built-in 256-entry default palette captured before the first
+    /// theme override, so shrinking from an extended palette back to a shorter
+    /// one restores the engine's conventional colours for the omitted tail.
+    default_palette: ?[256]c.GhosttyColorRgb = null,
 
     fn init(allocator: std.mem.Allocator, size: Size, limits: Limits, with_input: bool) Error!*Core {
         try size.validate();
@@ -928,13 +932,17 @@ const Core = struct {
 };
 
 fn applyTheme(core: *Core, value: Theme) Error!void {
-    var palette: [256]c.GhosttyColorRgb = undefined;
-    try check(c.ghostty_terminal_get(
-        core.terminal,
-        c.GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT,
-        &palette,
-    ));
-    for (value.palette, 0..) |color, index| {
+    if (core.default_palette == null) {
+        var initial: [256]c.GhosttyColorRgb = undefined;
+        try check(c.ghostty_terminal_get(
+            core.terminal,
+            c.GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT,
+            &initial,
+        ));
+        core.default_palette = initial;
+    }
+    var palette = core.default_palette.?;
+    for (value.paletteSlice(), 0..) |color, index| {
         palette[index] = .{ .r = color.r, .g = color.g, .b = color.b };
     }
     const foreground = c.GhosttyColorRgb{ .r = value.foreground.r, .g = value.foreground.g, .b = value.foreground.b };
@@ -1947,11 +1955,11 @@ test "history is complete after a resize storm interrupts attach restore" {
     try expectSameState(coreFromHandle(authority), coreFromHandle(restore.mirror));
 }
 
-const test_theme_dark: Theme = .{
-    .foreground = .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
-    .background = .{ .r = 0x12, .g = 0x16, .b = 0x1B },
-    .cursor = .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
-    .palette = .{
+const test_theme_dark: Theme = Theme.initAnsi(
+    .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
+    .{ .r = 0x12, .g = 0x16, .b = 0x1B },
+    .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
+    .{
         .{ .r = 0x8A, .g = 0x96, .b = 0xA3 },
         .{ .r = 0xF0, .g = 0x7A, .b = 0x82 },
         .{ .r = 0x8F, .g = 0xD1, .b = 0x7A },
@@ -1969,8 +1977,8 @@ const test_theme_dark: Theme = .{
         .{ .r = 0x8F, .g = 0xE8, .b = 0xE8 },
         .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
     },
-    .scheme = .dark,
-};
+    .dark,
+);
 
 const ReplyRecorder = struct {
     bytes: [64]u8 = undefined,
@@ -2086,10 +2094,70 @@ test "the declared theme becomes the engine's default colors" {
         c.GHOSTTY_TERMINAL_DATA_COLOR_PALETTE,
         &palette,
     ));
-    for (test_theme_dark.palette, 0..) |expected, index| {
+    for (test_theme_dark.paletteSlice(), 0..) |expected, index| {
         try testing.expectEqual(expected.r, palette[index].r);
         try testing.expectEqual(expected.g, palette[index].g);
         try testing.expectEqual(expected.b, palette[index].b);
+    }
+}
+
+test "authority applies 256-entry palettes for OSC 4 queries and restores omitted defaults" {
+    const queue = try Effects.Queue.init(testing.allocator);
+    defer queue.deinit(testing.allocator);
+    const authority = try Authority.initQueued(testing.allocator, test_size, test_limits, queue);
+    defer authority.deinit();
+
+    const core = coreFromHandle(authority);
+    var baseline: [256]c.GhosttyColorRgb = undefined;
+    try check(c.ghostty_terminal_get(
+        core.terminal,
+        c.GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT,
+        &baseline,
+    ));
+
+    var extended = test_theme_dark;
+    extended.palette_len = Theme.max_palette_len;
+    for (16..Theme.max_palette_len) |i| {
+        extended.palette[i] = .{
+            .r = @truncate(i),
+            .g = @truncate(255 - i),
+            .b = @truncate((i * 3) & 0xff),
+        };
+    }
+    extended.palette[16] = .{ .r = 0x12, .g = 0x34, .b = 0x56 };
+    extended.palette[232] = .{ .r = 0xDE, .g = 0xAD, .b = 0xBE };
+    extended.palette[255] = .{ .r = 0xCA, .g = 0xFE, .b = 0x42 };
+
+    try authority.setTheme(extended);
+
+    var recorder: ReplyRecorder = .{};
+    const sinks = recorder.sinks();
+    const examples = [_]struct { query: []const u8, reply: []const u8 }{
+        .{ .query = "\x1b]4;16;?\x1b\\", .reply = "\x1b]4;16;rgb:1212/3434/5656\x1b\\" },
+        .{ .query = "\x1b]4;232;?\x1b\\", .reply = "\x1b]4;232;rgb:dede/adad/bebe\x1b\\" },
+        .{ .query = "\x1b]4;255;?\x1b\\", .reply = "\x1b]4;255;rgb:caca/fefe/4242\x1b\\" },
+    };
+    for (examples) |example| {
+        recorder.reset();
+        try authority.write(example.query);
+        _ = try authority.drain(sinks);
+        try testing.expectEqual(@as(usize, 1), recorder.count);
+        try testing.expectEqualStrings(example.reply, recorder.text());
+    }
+
+    // Switching back to a 16-entry theme restores the engine's conventional
+    // defaults for indices 16..255 instead of leaking the prior 256-entry theme.
+    try authority.setTheme(test_theme_dark);
+    var after: [256]c.GhosttyColorRgb = undefined;
+    try check(c.ghostty_terminal_get(
+        core.terminal,
+        c.GHOSTTY_TERMINAL_DATA_COLOR_PALETTE,
+        &after,
+    ));
+    for ([_]usize{ 16, 232, 255 }) |idx| {
+        try testing.expectEqual(baseline[idx].r, after[idx].r);
+        try testing.expectEqual(baseline[idx].g, after[idx].g);
+        try testing.expectEqual(baseline[idx].b, after[idx].b);
     }
 }
 

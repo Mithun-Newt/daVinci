@@ -677,11 +677,11 @@ test "pane creation releases everything after allocation failure" {
     try testing.checkAllAllocationFailures(testing.allocator, Run.create, .{&loop});
 }
 
-const quit_test_theme: terminal.Theme = .{
-    .foreground = .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
-    .background = .{ .r = 0x1C, .g = 0x1C, .b = 0x1C },
-    .cursor = .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
-    .palette = .{
+const quit_test_theme: terminal.Theme = terminal.Theme.initAnsi(
+    .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
+    .{ .r = 0x1C, .g = 0x1C, .b = 0x1C },
+    .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
+    .{
         .{ .r = 0x01, .g = 0x02, .b = 0x03 },
         .{ .r = 0x11, .g = 0x12, .b = 0x13 },
         .{ .r = 0x21, .g = 0x22, .b = 0x23 },
@@ -699,8 +699,8 @@ const quit_test_theme: terminal.Theme = .{
         .{ .r = 0xE1, .g = 0xE2, .b = 0xE3 },
         .{ .r = 0xF1, .g = 0xF2, .b = 0xF3 },
     },
-    .scheme = .dark,
-};
+    .dark,
+);
 
 const pane_sink = struct {
     pane: *Pane,

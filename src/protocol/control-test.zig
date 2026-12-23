@@ -545,7 +545,29 @@ test "attach echoes a valid window and omits it for legacy replies" {
     try expectResult(.@"pane.attach", "{\"stream_id\":1,\"epoch\":0,\"output_window_bytes\":null}", false);
 }
 
-test "theme.set requires four colours, a 16-entry palette and a scheme" {
+fn buildThemeParams(allocator: std.mem.Allocator, count: usize, bad_index: ?usize) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "{\"foreground\":\"#e6e9ec\",\"background\":\"#12161b\",\"cursor\":\"#7fd1c1\",\"palette\":[");
+    for (0..count) |i| {
+        if (i != 0) try out.append(allocator, ',');
+        if (bad_index != null and i == bad_index.?) {
+            try out.appendSlice(allocator, "\"#12345\"");
+        } else {
+            var color_buf: [10]u8 = undefined;
+            const entry = try std.fmt.bufPrint(&color_buf, "\"#{x:0>2}{x:0>2}{x:0>2}\"", .{
+                @as(u8, @truncate(i)),
+                @as(u8, @truncate(i *% 3 +% 1)),
+                @as(u8, @truncate(i *% 5 +% 2)),
+            });
+            try out.appendSlice(allocator, entry);
+        }
+    }
+    try out.appendSlice(allocator, "],\"scheme\":\"dark\"}");
+    return out.toOwnedSlice(allocator);
+}
+
+test "theme.set accepts 16 to 256 palette entries and rejects out-of-range or malformed ones" {
     const palette = "[\"#010203\",\"#111213\",\"#212223\",\"#313233\",\"#414243\",\"#515253\",\"#616263\",\"#717273\",\"#818283\",\"#919293\",\"#a1a2a3\",\"#b1b2b3\",\"#c1c2c3\",\"#d1d2d3\",\"#e1e2e3\",\"#f1f2f3\"]";
     const prefix = "{\"foreground\":\"#e6e9ec\",\"background\":\"#12161b\",\"cursor\":\"#7fd1c1\",\"palette\":";
     try expectRequest("theme.set", prefix ++ palette ++ ",\"scheme\":\"dark\"}", true);
@@ -556,6 +578,26 @@ test "theme.set requires four colours, a 16-entry palette and a scheme" {
     for (fixtures.invalid_theme_params) |params| try expectRequest("theme.set", params, false);
     try expectResult(.@"theme.set", "{}", true);
     try expectResult(.@"theme.set", "{\"accepted\":true}", true);
+
+    const fifteen = try buildThemeParams(gpa, 15, null);
+    defer gpa.free(fifteen);
+    try expectRequest("theme.set", fifteen, false);
+
+    const intermediate = try buildThemeParams(gpa, 32, null);
+    defer gpa.free(intermediate);
+    try expectRequest("theme.set", intermediate, true);
+
+    const full = try buildThemeParams(gpa, 256, null);
+    defer gpa.free(full);
+    try expectRequest("theme.set", full, true);
+
+    const bad_extended = try buildThemeParams(gpa, 256, 236);
+    defer gpa.free(bad_extended);
+    try expectRequest("theme.set", bad_extended, false);
+
+    const too_many = try buildThemeParams(gpa, 257, null);
+    defer gpa.free(too_many);
+    try expectRequest("theme.set", too_many, false);
 }
 
 test "theme.set values stay distinct when the palette has uppercase digits" {

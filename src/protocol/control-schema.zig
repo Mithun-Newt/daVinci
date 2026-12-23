@@ -333,8 +333,11 @@ fn validRgb(text: []const u8) bool {
     return true;
 }
 
+pub const min_palette_len: usize = 16;
+pub const max_palette_len: usize = 256;
+
 fn validPalette(entries: []const Value) bool {
-    if (entries.len != 16) return false;
+    if (entries.len < min_palette_len or entries.len > max_palette_len) return false;
     for (entries) |entry| {
         if (entry != .string or !validRgb(entry.string)) return false;
     }

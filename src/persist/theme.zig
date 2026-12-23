@@ -10,7 +10,8 @@ const std = @import("std");
 const fault = @import("fault.zig");
 
 pub const version: u8 = 1;
-pub const max_file_bytes = 4096;
+pub const max_file_bytes = 8192;
+const decode_buffer_bytes = 32 * 1024;
 
 const file_name = "theme.json";
 const temp_name = "theme.json.tmp";
@@ -29,11 +30,39 @@ pub const Color = struct {
 pub const Scheme = enum { light, dark };
 
 pub const Record = struct {
+    pub const min_palette_len: usize = 16;
+    pub const max_palette_len: usize = 256;
+
     foreground: Color,
     background: Color,
     cursor: Color,
-    palette: [16]Color,
+    palette: [max_palette_len]Color = @splat(.{ .r = 0, .g = 0, .b = 0 }),
+    palette_len: u16 = min_palette_len,
     scheme: Scheme,
+
+    pub fn initAnsi(
+        foreground: Color,
+        background: Color,
+        cursor: Color,
+        ansi: [min_palette_len]Color,
+        scheme: Scheme,
+    ) Record {
+        var palette: [max_palette_len]Color = @splat(.{ .r = 0, .g = 0, .b = 0 });
+        @memcpy(palette[0..min_palette_len], &ansi);
+        return .{
+            .foreground = foreground,
+            .background = background,
+            .cursor = cursor,
+            .palette = palette,
+            .palette_len = min_palette_len,
+            .scheme = scheme,
+        };
+    }
+
+    pub fn paletteSlice(self: *const Record) []const Color {
+        const len: usize = @min(@as(usize, self.palette_len), max_palette_len);
+        return self.palette[0..len];
+    }
 };
 
 pub const LoadOutcome = union(enum) {
@@ -110,22 +139,21 @@ pub const Store = struct {
 };
 
 fn encode(buffer: []u8, record: Record) ?[]const u8 {
+    const len: usize = record.palette_len;
+    if (len < Record.min_palette_len or len > Record.max_palette_len) return null;
+    var entries: [Record.max_palette_len][7]u8 = undefined;
+    for (record.palette[0..len], 0..) |color, index| entries[index] = hex(color);
+
     var writer: std.Io.Writer = .fixed(buffer);
     std.json.Stringify.value(.{
         .version = version,
         .foreground = hex(record.foreground),
         .background = hex(record.background),
         .cursor = hex(record.cursor),
-        .palette = paletteHex(record.palette),
+        .palette = entries[0..len],
         .scheme = @tagName(record.scheme),
     }, .{}, &writer) catch return null;
     return writer.buffered();
-}
-
-fn paletteHex(palette: [16]Color) [16][7]u8 {
-    var out: [16][7]u8 = undefined;
-    for (palette, 0..) |color, index| out[index] = hex(color);
-    return out;
 }
 
 fn hex(color: Color) [7]u8 {
@@ -146,25 +174,27 @@ const Wire = struct {
     foreground: []const u8,
     background: []const u8,
     cursor: []const u8,
-    palette: [16][]const u8,
+    palette: []const []const u8,
     scheme: Scheme,
 };
 
 fn decode(bytes: []const u8) ?Record {
-    var buffer: [max_file_bytes * 2]u8 = undefined;
+    var buffer: [decode_buffer_bytes]u8 = undefined;
     var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
     const parsed = std.json.parseFromSliceLeaky(Wire, fixed.allocator(), bytes, .{
         .ignore_unknown_fields = true,
     }) catch return null;
     if (parsed.version != version) return null;
+    if (parsed.palette.len < Record.min_palette_len or parsed.palette.len > Record.max_palette_len) return null;
 
-    var palette: [16]Color = undefined;
+    var palette: [Record.max_palette_len]Color = @splat(.{ .r = 0, .g = 0, .b = 0 });
     for (parsed.palette, 0..) |text, index| palette[index] = parseHex(text) orelse return null;
     return .{
         .foreground = parseHex(parsed.foreground) orelse return null,
         .background = parseHex(parsed.background) orelse return null,
         .cursor = parseHex(parsed.cursor) orelse return null,
         .palette = palette,
+        .palette_len = @intCast(parsed.palette.len),
         .scheme = parsed.scheme,
     };
 }
@@ -271,11 +301,11 @@ fn syncDirectory(dir: std.posix.fd_t) SaveError!void {
 
 const testing = std.testing;
 
-const test_record: Record = .{
-    .foreground = .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
-    .background = .{ .r = 0x1C, .g = 0x1C, .b = 0x1C },
-    .cursor = .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
-    .palette = .{
+const test_record: Record = Record.initAnsi(
+    .{ .r = 0xE6, .g = 0xE9, .b = 0xEC },
+    .{ .r = 0x1C, .g = 0x1C, .b = 0x1C },
+    .{ .r = 0x7F, .g = 0xD1, .b = 0xC1 },
+    .{
         .{ .r = 0x01, .g = 0x02, .b = 0x03 },
         .{ .r = 0x11, .g = 0x12, .b = 0x13 },
         .{ .r = 0x21, .g = 0x22, .b = 0x23 },
@@ -293,15 +323,58 @@ const test_record: Record = .{
         .{ .r = 0xE1, .g = 0xE2, .b = 0xE3 },
         .{ .r = 0xF1, .g = 0xF2, .b = 0xF3 },
     },
-    .scheme = .dark,
-};
+    .dark,
+);
 
 fn expectSame(expected: Record, actual: Record) !void {
     try testing.expectEqualSlices(u8, std.mem.asBytes(&expected.foreground), std.mem.asBytes(&actual.foreground));
     try testing.expectEqualSlices(u8, std.mem.asBytes(&expected.background), std.mem.asBytes(&actual.background));
     try testing.expectEqualSlices(u8, std.mem.asBytes(&expected.cursor), std.mem.asBytes(&actual.cursor));
-    try testing.expectEqualSlices(u8, std.mem.asBytes(&expected.palette), std.mem.asBytes(&actual.palette));
+    try testing.expectEqual(expected.palette_len, actual.palette_len);
+    try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(expected.paletteSlice()), std.mem.sliceAsBytes(actual.paletteSlice()));
     try testing.expectEqual(expected.scheme, actual.scheme);
+}
+
+test "encode and decode round-trip 16-entry and 256-entry theme palettes and reject invalid lengths" {
+    var buffer: [max_file_bytes]u8 = undefined;
+
+    const encoded_16 = encode(&buffer, test_record) orelse return error.EncodeFailed;
+    const decoded_16 = decode(encoded_16) orelse return error.DecodeFailed;
+    try expectSame(test_record, decoded_16);
+
+    var record_256 = test_record;
+    record_256.palette_len = Record.max_palette_len;
+    for (16..Record.max_palette_len) |i| {
+        record_256.palette[i] = .{
+            .r = @truncate(i),
+            .g = @truncate(255 - i),
+            .b = @truncate((i * 7) & 0xff),
+        };
+    }
+    const encoded_256 = encode(&buffer, record_256) orelse return error.EncodeFailed;
+    const decoded_256 = decode(encoded_256) orelse return error.DecodeFailed;
+    try expectSame(record_256, decoded_256);
+
+    // Invalid palette lengths on encode return null.
+    var short = test_record;
+    short.palette_len = 15;
+    try testing.expect(encode(&buffer, short) == null);
+    var too_long = test_record;
+    too_long.palette_len = 257;
+    try testing.expect(encode(&buffer, too_long) == null);
+
+    // Invalid palette lengths on decode return null.
+    try testing.expect(decode("{\"version\":1,\"foreground\":\"#e6e9ec\",\"background\":\"#1c1c1c\",\"cursor\":\"#7fd1c1\",\"palette\":[\"#010203\",\"#111213\"],\"scheme\":\"dark\"}") == null);
+
+    var over: std.ArrayList(u8) = .empty;
+    defer over.deinit(testing.allocator);
+    try over.appendSlice(testing.allocator, "{\"version\":1,\"foreground\":\"#e6e9ec\",\"background\":\"#1c1c1c\",\"cursor\":\"#7fd1c1\",\"palette\":[");
+    for (0..257) |i| {
+        if (i != 0) try over.append(testing.allocator, ',');
+        try over.appendSlice(testing.allocator, "\"#010203\"");
+    }
+    try over.appendSlice(testing.allocator, "],\"scheme\":\"dark\"}");
+    try testing.expect(decode(over.items) == null);
 }
 
 test "a saved theme record round-trips and replaces atomically" {
@@ -321,6 +394,9 @@ test "a saved theme record round-trips and replaces atomically" {
     var light = test_record;
     light.scheme = .light;
     light.background = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+    light.palette_len = Record.max_palette_len;
+    light.palette[232] = .{ .r = 0x10, .g = 0x20, .b = 0x30 };
+    light.palette[255] = .{ .r = 0xFE, .g = 0xDC, .b = 0xBA };
     try store.save(light);
     const second = switch (store.load()) {
         .loaded => |record| record,
