@@ -2704,3 +2704,14 @@ built. If it is added later:
   remove them. Audio never leaves the Mac on this route.
 - **Default stays local.** The person's own local speech server remains the
   no-download option; Apple's system asset is the zero-setup default.
+
+## D103 — The grey ramp follows the theme
+
+**Accepted 2026-12-21.** Indices 232–255 of the 256-colour palette are no longer a fixed xterm ramp. A theme derives its 24 greys from its own paper and ink: 232 sits one percent of the range off the background, 255 lands on the ink, and the steps between are even sRGB component blends, the same `RGBAColor` blend the rest of the terminal uses.
+- **Why.** Prompt segments painted with 234, 235, 237 and 255 stayed near-black on light paper because only indices 0–15 followed the theme.
+- **Endpoints.** A dark theme's light foreground keeps its own RGB, so Midnight's white reaches 255 rather than its 85% alpha dimming it over the paper. A light theme's foreground is the dark, translucent softened label, resolved over the paper, so Daylight's 255 is the ink the terminal actually paints. Mixing in sRGB keeps the near-paper light steps and the dark steps close to the xterm ramp; linear light and cube-root spaces stretched one end too far.
+- **Setting.** `terminal.palette.adaptiveGreys` (default true) turns the derived ramp off and restores today's fixed xterm values exactly. A theme file that names an entry (indices 16–255, written as `palette.<n> = "#rrggbb"`) always wins over the cube and the ramp.
+- **Cube and ANSI.** Indices 0–15 and the neutral cube greys 16, 59, 102, 145, 188 and 231 keep their colours unless a theme file names one.
+- **Consequences.** In Daylight 234, 235 and 237 become light greys below the paper and 255 dark text: 255 on 234 reads 9.9:1. In Midnight all 24 entries land within 12.75 levels of the xterm ramp (255 is white at 255 against xterm's 242), so the prompt keeps its dark look. The cube colour 75 on 237 reads 4.0:1 in dark and 1.5:1 in light; 75 is outside the ramp and keeps its fixed cube value.
+- **Daemon replies.** `theme.set` still accepts exactly 16 palette entries, so the daemon's OSC 4 answers for 232–255 stay conventional until the protocol takes the extended palette in its own change.
+- **Revisit when.** `theme.set` carries up to 256 entries, or prompts need a neutral ramp shared across themes.

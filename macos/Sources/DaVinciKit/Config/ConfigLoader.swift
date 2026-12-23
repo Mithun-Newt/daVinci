@@ -66,6 +66,12 @@ public enum ConfigLoader {
     # theme.light = "Daylight"
     # theme.dark = "Midnight"
 
+    # Derive the 256-colour grey ramp (indices 232-255) from the theme's
+    # background and foreground so grey prompt segments follow light and dark
+    # (default true). False restores the fixed xterm greys; a theme file that
+    # defines one of those entries always wins.
+    # terminal.palette.adaptiveGreys = true
+
     # Save terminal text between runs so a pane can restore its screen and
     # scrollback (default true). Saved history can contain secrets that were
     # printed on screen, so turn this off to keep a session out of the

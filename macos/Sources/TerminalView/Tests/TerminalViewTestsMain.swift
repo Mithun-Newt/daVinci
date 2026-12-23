@@ -112,6 +112,9 @@ struct TerminalViewTestsMain {
         BackgroundChecks.run { name, condition, detail in
             reporter.check(name, condition, detail)
         }
+        GreyRampChecks.run { name, condition, detail in
+            reporter.check(name, condition, detail)
+        }
         FontChecks.run { name, condition, detail in
             reporter.check(name, condition, detail)
         }

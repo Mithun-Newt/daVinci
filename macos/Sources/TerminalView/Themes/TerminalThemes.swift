@@ -432,7 +432,8 @@ enum PaletteBuilder {
         foreground: RGBAColor,
         cursor: RGBAColor?,
         selection: RGBAColor?,
-        ansi: [RGBAColor]
+        ansi: [RGBAColor],
+        extended: [UInt8: RGBAColor] = [:]
     ) -> TerminalPalette {
         let resolvedCursor = cursor ?? foreground
         let inks = [RGBAColor(gray: 0), RGBAColor(gray: 1), foreground, background]
@@ -450,7 +451,8 @@ enum PaletteBuilder {
             cursorText: cursorText,
             selection: resolvedSelection,
             selectionInactive: resolvedSelection,
-            ansi: ansi
+            ansi: ansi,
+            explicitExtended: extended
         )
         let variant: TerminalThemeVariant =
             ThemeContrast.relativeLuminance(background) > 0.5 ? .light : .dark

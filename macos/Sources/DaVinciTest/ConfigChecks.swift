@@ -8,6 +8,7 @@ import Workspace
 enum ConfigChecks {
     static func run(_ check: (String, Bool) -> Void) {
         betaChecks(check)
+        paletteGreyChecks(check)
         parserChecks(check)
         interfaceSettingChecks(check)
         stubChecks(check)
@@ -42,6 +43,23 @@ enum ConfigChecks {
                 "terminal.copyOnSelect",
                 "developer.mode",
             ]
+        )
+    }
+
+    private static func paletteGreyChecks(_ check: (String, Bool) -> Void) {
+        check(
+            "config: adaptive greys default on and are documented",
+            AppConfig.default.adaptiveGreys
+                && ConfigLoader.defaultFile.contains("# terminal.palette.adaptiveGreys = true")
+        )
+        check(
+            "config: terminal.palette.adaptiveGreys = false parses",
+            (try? ConfigLoader.parse(Data("terminal.palette.adaptiveGreys = false\n".utf8)))?
+                .adaptiveGreys == false
+        )
+        check(
+            "config: terminal.palette.adaptiveGreys rejects a non-boolean",
+            parseError("terminal.palette.adaptiveGreys = \"no\"\n") != nil
         )
     }
 

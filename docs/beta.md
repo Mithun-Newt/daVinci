@@ -95,12 +95,13 @@ for each detected activity state.
 | `notifications.done.sound` | `true` / `false` | `false` | play a sound on Done |
 | `notifications.done.soundName` | a system sound name | `"Glass"` | the sound that plays |
 
-Themes add two more additive keys:
+Themes add three more additive keys:
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `theme.light` | a theme name | `"Daylight"` | the palette that paints the light appearance |
 | `theme.dark` | a theme name | `"Midnight"` | the palette that paints the dark appearance |
+| `terminal.palette.adaptiveGreys` | `true` / `false` | `true` | derive 256-colour greys 232–255 from the theme; false keeps the fixed xterm ramp, and a theme file entry always wins |
 
 The saved-layout schema (`src/persist/snapshot.zig`) and the client C ABI
 (`include/davinci_client.h`) remain version 1 and keep their existing tests.

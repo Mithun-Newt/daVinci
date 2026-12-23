@@ -45,6 +45,75 @@ public struct RGBAColor: Equatable, Hashable, Sendable {
     }
 }
 
+/// The neutral greys at indices 232...255 of the 256-colour palette. A theme
+/// derives the ramp from its own paper and ink so a program's grey prompt
+/// segments follow light and dark: 232 sits one small step off the paper, 255
+/// lands on the ink, and the 23 steps between are even sRGB component blends.
+/// `fixed` is the conventional fixed xterm ramp, used when
+/// `terminal.palette.adaptiveGreys` is off.
+public enum TerminalGreyRamp {
+    public static let firstIndex = 232
+    public static let lastIndex = 255
+    public static let count = 24
+
+    /// The first entry starts this share of the way from the paper to the
+    /// ink, so 232 reads as its own step without hugging the paper.
+    public static let firstStepShare: CGFloat = 0.01
+
+    /// The conventional 24 fixed xterm greys: `0.05 + level * 0.9`.
+    public static func fixed() -> [RGBAColor] {
+        (0..<count).map(fixedEntry)
+    }
+
+    public static func fixedEntry(_ position: Int) -> RGBAColor {
+        let level = CGFloat(position) / CGFloat(count - 1)
+        return RGBAColor(gray: 0.05 + level * 0.9)
+    }
+
+    /// The 24-entry ramp derived from one theme's paper and ink.
+    public static func adaptive(background: RGBAColor, foreground: RGBAColor) -> [RGBAColor] {
+        (0..<count).map { adaptiveEntry($0, background: background, foreground: foreground) }
+    }
+
+    public static func adaptiveEntry(
+        _ position: Int,
+        background: RGBAColor,
+        foreground: RGBAColor
+    ) -> RGBAColor {
+        let ink = ink(from: background, foreground: foreground)
+        let progress = firstStepShare
+            + (1 - firstStepShare) * CGFloat(position) / CGFloat(count - 1)
+        return blend(background, toward: ink, by: progress)
+    }
+
+    /// The opaque ink the ramp ends on. A dark theme's foreground is the
+    /// light ink and keeps its own RGB, so Midnight's white reaches the top
+    /// of the ramp rather than the label's alpha dimming it over the paper.
+    /// A light theme's foreground is the dark, translucent softened label, so
+    /// it is resolved over the paper: that composite is the ink the terminal
+    /// paints.
+    private static func ink(from background: RGBAColor, foreground: RGBAColor) -> RGBAColor {
+        if ThemeContrast.relativeLuminance(foreground) > ThemeContrast.relativeLuminance(background) {
+            return RGBAColor(red: foreground.red, green: foreground.green, blue: foreground.blue)
+        }
+        let alpha = min(max(foreground.alpha, 0), 1)
+        return RGBAColor(
+            red: foreground.red * alpha + background.red * (1 - alpha),
+            green: foreground.green * alpha + background.green * (1 - alpha),
+            blue: foreground.blue * alpha + background.blue * (1 - alpha)
+        )
+    }
+
+    private static func blend(_ from: RGBAColor, toward to: RGBAColor, by fraction: CGFloat) -> RGBAColor {
+        let share = min(max(fraction, 0), 1)
+        return RGBAColor(
+            red: from.red + (to.red - from.red) * share,
+            green: from.green + (to.green - from.green) * share,
+            blue: from.blue + (to.blue - from.blue) * share
+        )
+    }
+}
+
 /// The view's declared colours. The daemon's terminal never sees this; it
 /// only reports symbolic defaults, so each client can draw its own theme.
 public struct TerminalPalette: Equatable, Sendable {
@@ -57,6 +126,12 @@ public struct TerminalPalette: Equatable, Sendable {
     /// Selection fill for a window that is not key, drawn behind the glyphs.
     public var selectionInactive: RGBAColor
     public var ansi: [RGBAColor]
+    /// Explicit extended entries (indices 16...255) a theme file supplies.
+    /// They are painted verbatim and win over the cube and the grey ramp.
+    public var explicitExtended: [UInt8: RGBAColor]
+    /// Whether indices 232...255 not named in `explicitExtended` follow the
+    /// theme's paper and ink; false keeps the fixed xterm ramp.
+    public var adaptiveGreys: Bool
 
     public init(
         foreground: RGBAColor,
@@ -65,7 +140,9 @@ public struct TerminalPalette: Equatable, Sendable {
         cursorText: RGBAColor,
         selection: RGBAColor? = nil,
         selectionInactive: RGBAColor? = nil,
-        ansi: [RGBAColor]
+        ansi: [RGBAColor],
+        explicitExtended: [UInt8: RGBAColor] = [:],
+        adaptiveGreys: Bool = true
     ) {
         precondition(ansi.count == 16, "the reference palette has 16 ANSI entries")
         self.foreground = foreground
@@ -75,6 +152,8 @@ public struct TerminalPalette: Equatable, Sendable {
         self.selection = selection ?? cursor
         self.selectionInactive = selectionInactive ?? self.selection
         self.ansi = ansi
+        self.explicitExtended = explicitExtended
+        self.adaptiveGreys = adaptiveGreys
     }
 
     /// A light background keeps the darker of selection and grid so text
@@ -142,14 +221,16 @@ public struct TerminalPalette: Equatable, Sendable {
         }
     }
 
-    /// Standard 256-colour indexing. Indices 0...15 come from the palette; the
-    /// rest use the conventional cube and grey ramp so an application's
-    /// explicit palette does not disappear.
+    /// Standard 256-colour indexing. Indices 0...15 come from the palette and
+    /// 16...231 use the conventional cube unless a theme file names an entry.
+    /// Indices 232...255 follow the theme's derived grey ramp, or today's
+    /// fixed xterm ramp when adaptive greys are off.
     private func extendedColor(_ index: UInt8) -> RGBAColor {
         switch index {
         case 0...15:
             return ansi[Int(index)]
         case 16...231:
+            if let explicit = explicitExtended[index] { return explicit }
             let value = Int(index) - 16
             let steps: [CGFloat] = [0, 0.373, 0.529, 0.686, 0.843, 1]
             return RGBAColor(
@@ -158,8 +239,16 @@ public struct TerminalPalette: Equatable, Sendable {
                 blue: steps[value % 6]
             )
         default:
-            let level = CGFloat(Int(index) - 232) / 23
-            return RGBAColor(gray: 0.05 + level * 0.9)
+            if let explicit = explicitExtended[index] { return explicit }
+            let position = Int(index) - TerminalGreyRamp.firstIndex
+            if adaptiveGreys {
+                return TerminalGreyRamp.adaptiveEntry(
+                    position,
+                    background: background,
+                    foreground: foreground
+                )
+            }
+            return TerminalGreyRamp.fixedEntry(position)
         }
     }
 }

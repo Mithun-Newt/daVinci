@@ -466,6 +466,15 @@ public enum ConfigSchema {
         )
         rows.append(
             boolEntry(
+                "terminal.palette.adaptiveGreys",
+                defaults.adaptiveGreys,
+                "Derive the 256-colour grey ramp (232-255) from the theme so it follows light and dark."
+            ) { $0.adaptiveGreys } apply: { config, value in
+                config.adaptiveGreys = value
+            }
+        )
+        rows.append(
+            boolEntry(
                 "history.save",
                 defaults.historySave,
                 "Save terminal text between runs so a pane can restore its screen and scrollback."

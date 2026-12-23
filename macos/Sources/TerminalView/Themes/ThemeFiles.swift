@@ -60,6 +60,10 @@ public enum ThemeFile {
     public static func render(_ theme: TerminalThemeDefinition) -> String {
         let palette = theme.palette
         let ansi = palette.ansi.map { "\"\($0.hexString)\"" }.joined(separator: ", ")
+        let extended = palette.explicitExtended.keys.sorted().map { index in
+            "palette.\(index) = \"\(palette.explicitExtended[index]?.hexString ?? "")\""
+        }
+        let entries = extended.isEmpty ? "" : extended.joined(separator: "\n") + "\n"
         return """
         # daVinci theme. Every colour is #rrggbb.
         name = "\(escape(theme.name))"
@@ -68,7 +72,7 @@ public enum ThemeFile {
         cursor = "\(palette.cursor.hexString)"
         selection = "\(palette.selection.hexString)"
         palette = [\(ansi)]
-
+        \(entries)
         """
     }
 
@@ -163,7 +167,7 @@ public enum ThemeFile {
         var index = 0
         for item in splitList(String(inner)) {
             let color = try unquoted(item, field: "palette entry")
-            guard index < 16 else { throw ThemeFileError.invalid("palette count") }
+            guard index < 256 else { throw ThemeFileError.invalid("palette count") }
             fields.palette[index] = color
             index += 1
         }
@@ -171,7 +175,7 @@ public enum ThemeFile {
 
     private static func storePalette(index: String, value: String, into fields: inout Fields) throws {
         let trimmed = index.trimmingCharacters(in: .whitespaces)
-        guard let number = Int(trimmed), (0..<16).contains(number) else {
+        guard let number = Int(trimmed), (0..<256).contains(number) else {
             throw ThemeFileError.invalid("palette index")
         }
         fields.palette[number] = try unquoted(value, field: "palette entry")
@@ -251,7 +255,7 @@ public enum ThemeFile {
         let cursor = try? color("Cursor Color")
         let selection = try? color("Selection Color") ?? (try? color("Selection Background Color"))
         var entries: [Int: String] = [:]
-        for index in 0..<16 {
+        for index in 0..<256 {
             if let value = try? color("Ansi \(index) Color") {
                 entries[index] = value.hexString
             }
@@ -278,15 +282,24 @@ public enum ThemeFile {
     ) throws -> TerminalPalette {
         let base = fallbackANSI(background: background, foreground: foreground)
         var ansi = base
+        var extended: [UInt8: RGBAColor] = [:]
         for (index, raw) in entries {
-            ansi[index] = try color(raw, field: "palette entry")
+            let parsed = try color(raw, field: "palette entry")
+            if index < 16 {
+                ansi[index] = parsed
+            } else if let key = UInt8(exactly: index) {
+                extended[key] = parsed
+            } else {
+                throw ThemeFileError.invalid("palette index")
+            }
         }
         return PaletteBuilder.palette(
             background: background,
             foreground: foreground,
             cursor: cursor,
             selection: selection,
-            ansi: ansi
+            ansi: ansi,
+            extended: extended
         )
     }
 

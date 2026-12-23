@@ -176,6 +176,11 @@ public struct AppConfig: Equatable, Sendable {
     public var themeLight: String
     /// The theme that paints the dark appearance. The fallback is Midnight.
     public var themeDark: String
+    /// Derive the 256-colour grey ramp (indices 232...255) from the theme's
+    /// background and foreground so grey prompt segments follow the
+    /// appearance. False keeps the fixed xterm greys; a theme file that
+    /// defines an entry always wins.
+    public var adaptiveGreys: Bool
     public var historySave: Bool
     public var showWindowOnLaunch: Bool
     public var copyOnSelect: Bool
@@ -232,6 +237,7 @@ public struct AppConfig: Equatable, Sendable {
         terminalFontThickness: Double(TerminalFontThickness.defaultPercent),
         themeLight: BuiltInThemes.defaultLightName,
         themeDark: BuiltInThemes.defaultDarkName,
+        adaptiveGreys: true,
         historySave: true,
         showWindowOnLaunch: true,
         copyOnSelect: false,
@@ -273,6 +279,7 @@ public struct AppConfig: Equatable, Sendable {
         terminalFontThickness: Double = Double(TerminalFontThickness.defaultPercent),
         themeLight: String = BuiltInThemes.defaultLightName,
         themeDark: String = BuiltInThemes.defaultDarkName,
+        adaptiveGreys: Bool = true,
         historySave: Bool = true,
         showWindowOnLaunch: Bool = true,
         copyOnSelect: Bool = false,
@@ -312,6 +319,7 @@ public struct AppConfig: Equatable, Sendable {
         self.terminalFontThickness = terminalFontThickness
         self.themeLight = themeLight
         self.themeDark = themeDark
+        self.adaptiveGreys = adaptiveGreys
         self.historySave = historySave
         self.showWindowOnLaunch = showWindowOnLaunch
         self.copyOnSelect = copyOnSelect

@@ -611,6 +611,9 @@ public final class TerminalWindowSession: NSObject {
                 thicknessPercent: config.terminalFontThickness,
                 theme: dark ? .dark : .light
             )
+            var palette = view.surface.renderer.palette
+            palette.adaptiveGreys = config.adaptiveGreys
+            view.surface.apply(palette)
         } else {
             view.apply(theme: dark ? .dark : .light)
         }
