@@ -3,6 +3,7 @@
 const std = @import("std");
 const c = std.c;
 const connection = @import("connection.zig");
+const testing = std.testing;
 
 pub const Options = struct {
     /// Absolute socket path. The daemon creates the account default's parent
@@ -21,8 +22,10 @@ pub fn connector(daemon: *Daemon) connection.Connector {
     return .{ .ctx = daemon, .connectFn = connect };
 }
 
-/// `DAVINCI_SOCKET` when it is set and not empty, otherwise the account
-/// runtime socket. The caller owns the returned bytes.
+/// `DAVINCI_SOCKET` when it is set and not empty; otherwise the profile the
+/// running CLI belongs to: the bundle's `LSEnvironment` for a dev or batch
+/// app, else the live release or dev profile, else the account release socket.
+/// The caller owns the returned bytes.
 pub fn socketPath(allocator: std.mem.Allocator) ![:0]u8 {
     return socketPathFrom(allocator, environmentValue("DAVINCI_SOCKET"), environmentValue("HOME"));
 }
@@ -31,12 +34,200 @@ fn socketPathFrom(allocator: std.mem.Allocator, custom: ?[]const u8, home: ?[]co
     if (custom) |path| {
         if (path.len != 0) return allocator.dupeSentinel(u8, path, 0);
     }
+    const account_home = home orelse return error.NoHome;
+    if (try discoverProfileSocket(allocator, account_home)) |path| return path;
+    return releaseSocketPath(allocator, account_home);
+}
+
+fn releaseSocketPath(allocator: std.mem.Allocator, home: []const u8) ![:0]u8 {
     return std.fmt.allocPrintSentinel(
         allocator,
         "{s}/Library/Application Support/daVinci/run/davincid.sock",
-        .{home orelse return error.NoHome},
+        .{home},
         0,
     );
+}
+
+fn profileIo() std.Io {
+    return std.Io.Threaded.global_single_threaded.io();
+}
+
+/// The socket declared by the app bundle that contains this executable's
+/// `Contents/Info.plist` `LSEnvironment` (dev and batch profiles write one;
+/// the release bundle has none).
+fn profileSocketFromExecutable(
+    allocator: std.mem.Allocator,
+    executable: []const u8,
+    home: []const u8,
+) !?[:0]u8 {
+    const marker = ".app/Contents/";
+    const index = std.mem.indexOf(u8, executable, marker) orelse return null;
+    const bundle_end = index + ".app".len;
+    const plist_path = try std.fmt.allocPrint(allocator, "{s}/Contents/Info.plist", .{executable[0..bundle_end]});
+    defer allocator.free(plist_path);
+    const plist = std.Io.Dir.cwd().readFileAlloc(profileIo(), plist_path, allocator, .limited(256 * 1024)) catch return null;
+    defer allocator.free(plist);
+    return profileSocketFromPlist(allocator, plist, home);
+}
+
+fn profileSocketFromPlist(
+    allocator: std.mem.Allocator,
+    plist: []const u8,
+    home: []const u8,
+) !?[:0]u8 {
+    _ = home;
+    if (try plistEnvironmentValue(allocator, plist, "DAVINCI_SOCKET")) |socket| {
+        defer allocator.free(socket);
+        if (socket.len != 0 and socket[0] == '/') return try allocator.dupeSentinel(u8, socket, 0);
+    }
+    if (try plistEnvironmentValue(allocator, plist, "DAVINCI_STATE_DIR")) |state| {
+        defer allocator.free(state);
+        if (state.len != 0 and state[0] == '/') {
+            return try std.fmt.allocPrintSentinel(allocator, "{s}/run/davincid.sock", .{state}, 0);
+        }
+    }
+    return null;
+}
+
+fn plistEnvironmentValue(
+    allocator: std.mem.Allocator,
+    xml: []const u8,
+    wanted: []const u8,
+) !?[]u8 {
+    const env_key = "<key>LSEnvironment</key>";
+    const env_index = std.mem.indexOf(u8, xml, env_key) orelse return null;
+    const dict_start = std.mem.indexOfPos(u8, xml, env_index, "<dict>") orelse return null;
+    const dict_end = std.mem.indexOfPos(u8, xml, dict_start, "</dict>") orelse return null;
+    const dict = xml[dict_start..dict_end];
+    var needle_buffer: [128]u8 = undefined;
+    const needle = std.fmt.bufPrint(&needle_buffer, "<key>{s}</key>", .{wanted}) catch return null;
+    const key_index = std.mem.indexOf(u8, dict, needle) orelse return null;
+    const after = dict[key_index + needle.len ..];
+    const open = std.mem.indexOf(u8, after, "<string>") orelse return null;
+    const value_start = open + "<string>".len;
+    const close = std.mem.indexOfPos(u8, after, value_start, "</string>") orelse return null;
+    return try xmlUnescape(allocator, after[value_start..close]);
+}
+
+fn xmlUnescape(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var index: usize = 0;
+    while (index < text.len) {
+        if (text[index] == '&') {
+            const rest = text[index..];
+            if (std.mem.startsWith(u8, rest, "&amp;")) {
+                try out.append(allocator, '&');
+                index += 5;
+                continue;
+            }
+            if (std.mem.startsWith(u8, rest, "&lt;")) {
+                try out.append(allocator, '<');
+                index += 4;
+                continue;
+            }
+            if (std.mem.startsWith(u8, rest, "&gt;")) {
+                try out.append(allocator, '>');
+                index += 4;
+                continue;
+            }
+            if (std.mem.startsWith(u8, rest, "&quot;")) {
+                try out.append(allocator, '"');
+                index += 6;
+                continue;
+            }
+            if (std.mem.startsWith(u8, rest, "&apos;")) {
+                try out.append(allocator, '\'');
+                index += 6;
+                continue;
+            }
+        }
+        try out.append(allocator, text[index]);
+        index += 1;
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn lessThanName(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.order(u8, a, b) == .lt;
+}
+
+/// State directories in lookup order: release, dev, then any other
+/// `daVinci*` profile directory (such as a batch profile), sorted.
+fn profileStateDirectories(allocator: std.mem.Allocator, home: []const u8) ![][]u8 {
+    var list: std.ArrayList([]u8) = .empty;
+    errdefer {
+        for (list.items) |item| allocator.free(item);
+        list.deinit(allocator);
+    }
+    const support = try std.fs.path.join(allocator, &.{ home, "Library", "Application Support" });
+    defer allocator.free(support);
+    for ([_][]const u8{ "daVinci", "daVinci Dev" }) |name| {
+        try list.append(allocator, try std.fs.path.join(allocator, &.{ support, name }));
+    }
+    var extras: std.ArrayList([]u8) = .empty;
+    defer {
+        for (extras.items) |item| allocator.free(item);
+        extras.deinit(allocator);
+    }
+    if (std.Io.Dir.openDirAbsolute(profileIo(), support, .{ .iterate = true })) |opened| {
+        var dir = opened;
+        defer dir.close(profileIo());
+        var iterator = dir.iterate();
+        while (iterator.next(profileIo()) catch null) |entry| {
+            if (!std.mem.startsWith(u8, entry.name, "daVinci")) continue;
+            if (std.mem.eql(u8, entry.name, "daVinci") or std.mem.eql(u8, entry.name, "daVinci Dev")) continue;
+            try extras.append(allocator, try allocator.dupe(u8, entry.name));
+        }
+    } else |_| {}
+    std.mem.sort([]u8, extras.items, {}, lessThanName);
+    for (extras.items) |name| {
+        try list.append(allocator, try std.fs.path.join(allocator, &.{ support, name }));
+    }
+    return list.toOwnedSlice(allocator);
+}
+
+fn freeStrings(allocator: std.mem.Allocator, items: [][]u8) void {
+    for (items) |item| allocator.free(item);
+    allocator.free(items);
+}
+
+fn socketListening(allocator: std.mem.Allocator, path: [:0]const u8) bool {
+    const stream = (openSocket(allocator, path) catch return false) orelse return false;
+    stream.close();
+    return true;
+}
+
+/// When `DAVINCI_SOCKET` is absent and the CLI is not inside a dev bundle,
+/// find the profile whose app or daemon is running. This keeps `davinci mcp`
+/// working when a harness strips the environment.
+fn discoverProfileSocket(allocator: std.mem.Allocator, home: []const u8) !?[:0]u8 {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = profileIo();
+    if (std.process.executablePathAlloc(io, a)) |raw| {
+        const executable = std.Io.Dir.cwd().realPathFileAlloc(io, raw, a) catch raw;
+        if (try profileSocketFromExecutable(a, executable, home)) |socket| {
+            return try allocator.dupeSentinel(u8, socket, 0);
+        }
+    } else |_| {}
+
+    const directories = try profileStateDirectories(a, home);
+    // Prefer a profile whose app endpoint answers; then a live daemon.
+    for (directories) |directory| {
+        const app_socket = try std.fmt.allocPrintSentinel(a, "{s}/run/app.sock", .{directory}, 0);
+        if (socketListening(a, app_socket)) {
+            return try std.fmt.allocPrintSentinel(allocator, "{s}/run/davincid.sock", .{directory}, 0);
+        }
+    }
+    for (directories) |directory| {
+        const daemon_socket = try std.fmt.allocPrintSentinel(a, "{s}/run/davincid.sock", .{directory}, 0);
+        if (socketListening(a, daemon_socket)) {
+            return try allocator.dupeSentinel(u8, daemon_socket, 0);
+        }
+    }
+    return null;
 }
 
 fn environmentValue(name: [*:0]const u8) ?[]const u8 {
@@ -225,28 +416,68 @@ fn sleepMs(ms: u64) void {
 }
 
 test "socket path uses the account runtime directory" {
-    const testing = std.testing;
     const path = try socketPathFrom(testing.allocator, null, "/Users/ada");
     defer testing.allocator.free(path);
     try testing.expectEqualStrings("/Users/ada/Library/Application Support/daVinci/run/davincid.sock", path);
 }
 
+test "bundle LSEnvironment selects the dev profile socket" {
+    const plist =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" ++
+        "<plist version=\"1.0\"><dict>\n" ++
+        "<key>CFBundleName</key><string>daVinci Dev</string>\n" ++
+        "<key>LSEnvironment</key>\n<dict>\n" ++
+        "<key>DAVINCI_PROFILE</key><string>dev</string>\n" ++
+        "<key>DAVINCI_STATE_DIR</key><string>/Users/ada/Library/Application Support/daVinci Dev</string>\n" ++
+        "<key>DAVINCI_SOCKET</key><string>/Users/ada/Library/Application Support/daVinci Dev/run/davincid.sock</string>\n" ++
+        "</dict>\n</dict></plist>\n";
+    const socket = try profileSocketFromPlist(testing.allocator, plist, "/Users/ada");
+    defer if (socket) |path| testing.allocator.free(path);
+    try testing.expectEqualStrings(
+        "/Users/ada/Library/Application Support/daVinci Dev/run/davincid.sock",
+        socket.?,
+    );
+
+    const state_only =
+        "<key>LSEnvironment</key><dict><key>DAVINCI_STATE_DIR</key><string>/tmp/daVinci &amp; Dev</string></dict>";
+    const derived = try profileSocketFromPlist(testing.allocator, state_only, "/Users/ada");
+    defer if (derived) |path| testing.allocator.free(path);
+    try testing.expectEqualStrings("/tmp/daVinci & Dev/run/davincid.sock", derived.?);
+
+    const release = "<key>LSEnvironment</key><dict><key>DAVINCI_PROFILE</key><string>dev</string></dict>";
+    try testing.expect((try profileSocketFromPlist(testing.allocator, "<plist><dict></dict></plist>", "/Users/ada")) == null);
+    try testing.expect((try profileSocketFromPlist(testing.allocator, release, "/Users/ada")) == null);
+}
+
+test "profile state directories list release, dev and other daVinci profiles" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try tmpDirPath(testing.allocator, &tmp);
+    defer testing.allocator.free(home);
+    try tmp.dir.createDirPath(testing.io, "Library/Application Support/daVinci Batch27/run");
+    try tmp.dir.createDirPath(testing.io, "Library/Application Support/daVinci Dev/run");
+    try tmp.dir.createDirPath(testing.io, "Library/Application Support/Other/run");
+    const dirs = try profileStateDirectories(testing.allocator, home);
+    defer freeStrings(testing.allocator, dirs);
+    try testing.expectEqual(@as(usize, 3), dirs.len);
+    try testing.expect(std.mem.endsWith(u8, dirs[0], "/Application Support/daVinci"));
+    try testing.expect(std.mem.endsWith(u8, dirs[1], "/Application Support/daVinci Dev"));
+    try testing.expect(std.mem.endsWith(u8, dirs[2], "/Application Support/daVinci Batch27"));
+}
+
 test "DAVINCI_SOCKET replaces the account socket" {
-    const testing = std.testing;
     const path = try socketPathFrom(testing.allocator, "/tmp/profile/run/davincid.sock", "/Users/ada");
     defer testing.allocator.free(path);
     try testing.expectEqualStrings("/tmp/profile/run/davincid.sock", path);
 }
 
 test "DAVINCI_SOCKET needs no home directory" {
-    const testing = std.testing;
     const path = try socketPathFrom(testing.allocator, "/tmp/profile/run/davincid.sock", null);
     defer testing.allocator.free(path);
     try testing.expectEqualStrings("/tmp/profile/run/davincid.sock", path);
 }
 
 test "an empty DAVINCI_SOCKET falls back to the account socket" {
-    const testing = std.testing;
     const path = try socketPathFrom(testing.allocator, "", "/Users/ada");
     defer testing.allocator.free(path);
     try testing.expectEqualStrings("/Users/ada/Library/Application Support/daVinci/run/davincid.sock", path);
@@ -258,7 +489,6 @@ test "no socket and no home directory is an error" {
 }
 
 fn expectEnvironment(expected: []const []const u8, env: [:null]const ?[*:0]const u8) !void {
-    const testing = std.testing;
     try testing.expectEqual(expected.len, env.len);
     for (expected, env) |want, got| try testing.expectEqualStrings(want, std.mem.span(got.?));
     try testing.expect(env[env.len] == null);
@@ -327,7 +557,6 @@ test "daemon environment survives every allocation failure" {
 }
 
 test "daemon path prefers the sibling binary" {
-    const testing = std.testing;
     const path = try daemonPath(testing.allocator, "/opt/davinci/bin/davinci");
     defer testing.allocator.free(path);
     try testing.expectEqualStrings("/opt/davinci/bin/davincid", path);
@@ -335,4 +564,10 @@ test "daemon path prefers the sibling binary" {
     const bare = try daemonPath(testing.allocator, "davinci");
     defer testing.allocator.free(bare);
     try testing.expectEqualStrings("davincid", bare);
+}
+
+fn tmpDirPath(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]u8 {
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const length = try tmp.dir.realPath(testing.io, &buffer);
+    return allocator.dupe(u8, buffer[0..length]);
 }

@@ -155,11 +155,47 @@ All of this is composed in the CLI from existing daemon methods and `git`, so th
 ### Skill
 
 `skills/davinci/SKILL.md` teaches any agent to use daVinci well:
-- its quick rules are also the MCP server's `instructions`;
-- recipes for splits, tests, settings, browser panes, helper agents, worktrees and hand-offs;
-- a reference generated from `davinci help` and `tools/list`.
+- its frontmatter and the MCP server's `instructions` say that inside daVinci
+  (`TERM_PROGRAM=daVinci` or `DAVINCI_PANE` set) daVinci's own tools are the
+  ones to use, and that another terminal's or multiplexer's CLI or skill cannot
+  see these panes;
+- it opens with "Discover, then act": call `tools/list`, `davinci help agents`,
+  `davinci_actions` or `davinci actions --json` instead of relying on a frozen
+  list;
+- short recipes for opening N panes, splits, tests, settings, browser panes,
+  helper agents, worktrees and hand-offs;
+- a reference generated from `davinci help` and `tools/list` by
+  `scripts/skill-reference`.
 
-`davinci setup claude|codex|opencode` prints, or with `--apply` performs, the steps that add the MCP server and the skill to that harness. Settings › Agents shows what is set up and runs setup in a visible pane.
+Panes export `DAVINCI_CLI`, the absolute path of the CLI inside the running app
+bundle, and put its directory first on `PATH`. The bundled zsh integration adds
+the directory again after the person's startup files, and the recipes use
+`"${DAVINCI_CLI:-davinci}"`, so they work in any shell.
+
+`davinci setup claude|codex|opencode` prints, or with `--apply` performs, the
+steps that add the MCP server and the skill to a harness:
+- Claude Code gets a user-scope `davinci` server in `~/.claude.json` and the
+  skill in `~/.claude/skills/davinci/SKILL.md`;
+- Codex gets `[mcp_servers.davinci]` in `~/.codex/config.toml` with
+  `env_vars = ["DAVINCI_PANE", "DAVINCI_SOCKET", "TERM_PROGRAM"]` and the skill
+  in `~/.agents/skills/davinci/SKILL.md`;
+- opencode gets `mcp.davinci` in `~/.config/opencode/opencode.json` and the
+  skill in `~/.config/opencode/skills/davinci/SKILL.md`.
+
+Every run also writes the skill to all three agent skill directories. Setup is
+idempotent and re-points a `davinci` entry when the CLI path changed; only that
+entry is replaced, every other entry in a config stays byte for byte, and the
+first change to a file leaves a `.bak` copy beside it.
+
+Settings › Agents has one toggle, "Set up agents automatically" (default on,
+`agents.autoSetup`), and keeps a Set Up button per harness. With the toggle on,
+the app sets up every installed harness that is not current when it starts and
+on each activation, off the main thread. Automatic setup runs in the release
+and standard dev profiles; a custom `DAVINCI_STATE_DIR` (tests, batch and other
+isolated profiles) never writes the person's real agent configs. When
+`DAVINCI_SOCKET` is absent, `davinci mcp` finds the running profile from the
+app bundle's `LSEnvironment`, a live release or dev profile socket, or the
+release default.
 
 ### Consent and safety
 

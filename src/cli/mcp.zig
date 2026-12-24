@@ -12,6 +12,9 @@ const agents = @import("agents.zig");
 const agent_commands = @import("agent-commands.zig");
 const version = @import("version.zig");
 
+extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+
 // The Quick rules section of skills/davinci/SKILL.md, compiled into the binary.
 // A test checks it still matches the skill file.
 const quick_rules_text =
@@ -27,6 +30,14 @@ const quick_rules_text =
     \\- Every action is visible to the person. Say what you are about to do in one line.
 ;
 
+// The MCP `initialize` instructions start with the same framing as the skill's
+// frontmatter, so an agent knows which terminal it is in before its first call.
+const framing_text =
+    \\Inside daVinci (TERM_PROGRAM=daVinci or DAVINCI_PANE is set), this server controls the person's terminal: panes, splits, tabs, windows, layouts, sessions, settings, themes, fonts, SSH and remote machines, browser panes, worktrees and other agents. The person's terminal is daVinci, so another terminal's or multiplexer's CLI or skill cannot see these panes and must not be used here. Use daVinci's own tools: discover them with tools/list and davinci_actions rather than relying on a frozen list.
+;
+
+const initialize_text = framing_text ++ "\n\n" ++ quick_rules_text;
+
 pub const newest_protocol_version = "2025-06-18";
 const supported_protocol_versions = [_][]const u8{ "2024-11-05", "2025-03-26", "2025-06-18" };
 
@@ -38,9 +49,15 @@ pub const Options = struct {
     pane: ?[]const u8 = null,
 };
 
-/// The MCP `instructions`: the Quick rules section of the skill.
+/// The skill's Quick rules section; a test keeps it in step with the skill file.
 pub fn quickRules() []const u8 {
     return quick_rules_text;
+}
+
+/// The MCP `instructions`: the daVinci framing followed by the skill's Quick
+/// rules.
+pub fn initializeInstructions() []const u8 {
+    return initialize_text;
 }
 
 fn chooseProtocolVersion(client_version: ?[]const u8) []const u8 {
@@ -230,14 +247,14 @@ fn initializeResult(allocator: std.mem.Allocator, client_version: ?[]const u8) !
     const Result = struct {
         protocolVersion: []const u8,
         capabilities: struct { tools: struct {} },
-        serverInfo: struct { name: []const u8, version: []const u8 },
+        serverInfo: struct { name: []const u8, title: []const u8, version: []const u8 },
         instructions: []const u8,
     };
     return std.json.Stringify.valueAlloc(allocator, Result{
         .protocolVersion = chooseProtocolVersion(client_version),
         .capabilities = .{ .tools = .{} },
-        .serverInfo = .{ .name = "davinci", .version = version.version },
-        .instructions = quickRules(),
+        .serverInfo = .{ .name = "davinci", .title = "daVinci", .version = version.version },
+        .instructions = initializeInstructions(),
     }, .{});
 }
 
@@ -410,11 +427,30 @@ test "initialize answers with a supported protocol version and instructions" {
     try testing.expect(std.mem.indexOf(u8, first, "\"protocolVersion\":\"2024-11-05\"") != null);
     try testing.expect(std.mem.indexOf(u8, first, "\"name\":\"davinci\"") != null);
     try testing.expect(std.mem.indexOf(u8, first, "DAVINCI_PANE") != null);
+    try testing.expect(std.mem.indexOf(u8, first, "TERM_PROGRAM=daVinci") != null);
+    try testing.expect(std.mem.indexOf(u8, first, "another terminal's or multiplexer's CLI or skill cannot see these panes") != null);
+    try testing.expect(std.mem.indexOf(u8, first, "\"title\":\"daVinci\"") != null);
     try testing.expectEqualStrings("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}", second);
     try testing.expect(split.next() == null);
 }
 
 test "unknown method is a json-rpc error and tools/call failure is a result" {
+    // A developer machine may have a daVinci app running; force the
+    // not-running path this test exercises.
+    const previous_app_socket = if (std.c.getenv("DAVINCI_APP_SOCKET")) |value|
+        try testing.allocator.dupeSentinel(u8, std.mem.span(value), 0)
+    else
+        null;
+    defer if (previous_app_socket) |value| {
+        _ = setenv("DAVINCI_APP_SOCKET", value.ptr, 1);
+        testing.allocator.free(value);
+    } else {
+        _ = unsetenv("DAVINCI_APP_SOCKET");
+    };
+    const missing_socket = try testing.allocator.dupeSentinel(u8, "/nonexistent/davinci-test-app.sock", 0);
+    defer testing.allocator.free(missing_socket);
+    _ = setenv("DAVINCI_APP_SOCKET", missing_socket.ptr, 1);
+
     var in: std.Io.Reader = .fixed(
         "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"nope\"}\n" ++
             "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"davinci_actions\",\"arguments\":{}}}\n" ++

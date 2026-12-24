@@ -959,6 +959,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         } else {
             AppEndpoint.stop()
         }
+        if config.agentAutoSetup {
+            AgentAutoSetup.shared.start(commands: config.agentCommands)
+        } else {
+            AgentAutoSetup.shared.stop()
+        }
     }
 
     /// The global keys live beside `config.toml`. Every change re-registers

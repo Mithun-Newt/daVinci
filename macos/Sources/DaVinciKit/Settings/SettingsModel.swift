@@ -57,6 +57,7 @@ public final class SettingsModel: ObservableObject {
     @Published public var sshAgent: SSHAgentChoice
     @Published public var sshAgentSocket: String
     @Published public var developerMode: Bool
+    @Published public var agentsAutoSetup: Bool
     @Published public var notifications: NotificationPreferences
     @Published public var shortcutText: [ShortcutAction: String]
 
@@ -124,6 +125,7 @@ public final class SettingsModel: ObservableObject {
         self.sshAgent = config.sshAgent
         self.sshAgentSocket = config.sshAgentSocket
         self.developerMode = config.developerMode
+        self.agentsAutoSetup = config.agentAutoSetup
         self.notifications = config.notifications
         self.shortcutText = Self.texts(for: config.shortcuts)
         shortcutObserver = shortcutPreferences?.objectWillChange.sink { [weak self] _ in
@@ -726,6 +728,7 @@ public enum BoolSetting: CaseIterable, Sendable {
     case displayP3
     case hideMouseWhileTyping
     case developerMode
+    case agentsAutoSetup
 
     public var key: String {
         switch self {
@@ -739,6 +742,7 @@ public enum BoolSetting: CaseIterable, Sendable {
         case .displayP3: "terminal.colors.displayP3"
         case .hideMouseWhileTyping: "terminal.mouse.hideWhileTyping"
         case .developerMode: "developer.mode"
+        case .agentsAutoSetup: "agents.autoSetup"
         }
     }
 
@@ -755,6 +759,7 @@ public enum BoolSetting: CaseIterable, Sendable {
         case .displayP3: \.displayP3
         case .hideMouseWhileTyping: \.hideMouseWhileTyping
         case .developerMode: \.developerMode
+        case .agentsAutoSetup: \.agentsAutoSetup
         }
     }
 
@@ -770,6 +775,7 @@ public enum BoolSetting: CaseIterable, Sendable {
         case .displayP3: \.displayP3
         case .hideMouseWhileTyping: \.hideMouseWhileTyping
         case .developerMode: \.developerMode
+        case .agentsAutoSetup: \.agentAutoSetup
         }
     }
 }

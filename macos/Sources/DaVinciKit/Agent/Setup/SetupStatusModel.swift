@@ -22,7 +22,9 @@ public final class SetupStatusModel: ObservableObject {
                 SetupStatusReader.snapshot(
                     commands: commands,
                     home: home,
-                    environment: environment
+                    environment: environment,
+                    cliPath: SetupStatusReader.bundledCLIPath(),
+                    skillData: SetupStatusReader.bundledSkillData()
                 )
             }.value
             guard let self else { return }

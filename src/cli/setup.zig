@@ -1,5 +1,10 @@
 //! `davinci setup`: add the MCP server and the daVinci skill to a harness
 //! (Claude Code, Codex or opencode). Prints what it would do; `--apply` does it.
+//!
+//! The command is idempotent and re-points a daVinci entry whose CLI path
+//! changed. Only the daVinci-owned entry in each harness config is replaced;
+//! every other byte of the file stays as it was. The first change to a file
+//! leaves a `<file>.bak` copy beside it.
 
 const std = @import("std");
 const agents = @import("agents.zig");
@@ -23,6 +28,7 @@ pub const Options = struct {
 const Harness = enum { claude, codex, opencode };
 
 var last_exit_code: u8 = exit_ok;
+var temp_serial: u64 = 0;
 
 pub fn lastExitCode() u8 {
     return last_exit_code;
@@ -87,12 +93,41 @@ fn setupOne(allocator: std.mem.Allocator, harness: Harness, options: Options) u8
         return exit_error;
     };
     defer allocator.free(skill);
-
-    return switch (harness) {
-        .claude => setupClaude(allocator, options, home, executable, skill),
-        .codex => setupCodex(allocator, options, home, executable, skill),
-        .opencode => setupOpencode(allocator, options, home, executable, skill),
+    const skill_text = readFile(allocator, options.io, skill) catch null orelse {
+        options.err.writeAll("davinci: cannot read the daVinci skill\n") catch {};
+        return exit_error;
     };
+    defer allocator.free(skill_text);
+
+    const config_code = switch (harness) {
+        .claude => setupClaude(allocator, options, home, executable),
+        .codex => setupCodex(allocator, options, home, executable),
+        .opencode => setupOpencode(allocator, options, home, executable),
+    };
+    if (config_code != exit_ok) return config_code;
+    return installSkills(allocator, options, home, skill_text);
+}
+
+fn installSkills(allocator: std.mem.Allocator, options: Options, home: []const u8, text: []const u8) u8 {
+    const destinations = [_][]const []const u8{
+        &.{ ".claude", "skills", "davinci" },
+        &.{ ".agents", "skills", "davinci" },
+        &.{ ".config", "opencode", "skills", "davinci" },
+    };
+    for (destinations) |parts| {
+        var path = allocator.dupe(u8, home) catch return exit_error;
+        defer allocator.free(path);
+        for (parts) |part| {
+            const next = std.fs.path.join(allocator, &.{ path, part }) catch return exit_error;
+            allocator.free(path);
+            path = next;
+        }
+        if (!copySkill(allocator, options, path, text)) {
+            options.err.print("davinci: could not write the skill to {s}\n", .{path}) catch {};
+            return exit_error;
+        }
+    }
+    return exit_ok;
 }
 
 fn homeDir(allocator: std.mem.Allocator, options: Options) ![]u8 {
@@ -125,12 +160,9 @@ fn locateSkill(allocator: std.mem.Allocator, options: Options) ![]u8 {
             try std.fmt.allocPrint(allocator, "{s}/../skills/davinci/SKILL.md", .{dir}),
             try std.fmt.allocPrint(allocator, "{s}/../../skills/davinci/SKILL.md", .{dir}),
             try std.fmt.allocPrint(allocator, "{s}/../Resources/skills/davinci/SKILL.md", .{dir}),
+            try std.fmt.allocPrint(allocator, "{s}/../../Resources/skills/davinci/SKILL.md", .{dir}),
         };
-        defer {
-            for (candidates[0..1]) |candidate| allocator.free(candidate);
-            for (candidates[1..2]) |candidate| allocator.free(candidate);
-            for (candidates[2..3]) |candidate| allocator.free(candidate);
-        }
+        defer for (candidates) |candidate| allocator.free(candidate);
         for (candidates) |candidate| {
             if (std.Io.Dir.cwd().statFile(options.io, candidate, .{})) |_| {
                 return allocator.dupe(u8, candidate);
@@ -153,248 +185,608 @@ fn ensureParent(io: std.Io, path: []const u8) !void {
     }
 }
 
-fn writeFile(io: std.Io, path: []const u8, bytes: []const u8) !void {
+fn writeFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8, bytes: []const u8) !void {
     try ensureParent(io, path);
-    const file = try std.Io.Dir.cwd().createFile(io, path, .{ .truncate = true });
-    defer file.close(io);
+    temp_serial += 1;
+    const temporary = try std.fmt.allocPrint(allocator, "{s}.davinci-tmp-{d}-{d}", .{ path, std.c.getpid(), temp_serial });
+    defer allocator.free(temporary);
+    var renamed = false;
+    defer if (!renamed) std.Io.Dir.deleteFileAbsolute(io, temporary) catch {};
+    const file = try std.Io.Dir.createFileAbsolute(io, temporary, .{
+        .truncate = true,
+        .permissions = std.Io.File.Permissions.fromMode(0o600),
+    });
+    var closed = false;
+    defer if (!closed) file.close(io);
     var buffer: [4096]u8 = undefined;
     var writer = file.writerStreaming(io, &buffer);
     try writer.interface.writeAll(bytes);
     try writer.interface.flush();
+    file.close(io);
+    closed = true;
+    try std.Io.Dir.renameAbsolute(temporary, path, io);
+    renamed = true;
 }
 
-fn copySkill(allocator: std.mem.Allocator, options: Options, dest_dir: []const u8, skill: []const u8) !bool {
-    const text = (try readFile(allocator, options.io, skill)) orelse return false;
-    defer allocator.free(text);
-    const dest = try std.fs.path.join(allocator, &.{ dest_dir, "SKILL.md" });
+/// Leaves a `<path>.bak` copy the first time the file changes. An existing
+/// backup is the person's original and is never overwritten.
+fn backupOnce(allocator: std.mem.Allocator, options: Options, path: []const u8, original: []const u8) !void {
+    const backup = try std.fmt.allocPrint(allocator, "{s}.bak", .{path});
+    defer allocator.free(backup);
+    if (try readFile(allocator, options.io, backup)) |existing| {
+        allocator.free(existing);
+        return;
+    }
+    try writeFile(allocator, options.io, backup, original);
+}
+
+fn copySkill(allocator: std.mem.Allocator, options: Options, dest_dir: []const u8, text: []const u8) bool {
+    const dest = std.fs.path.join(allocator, &.{ dest_dir, "SKILL.md" }) catch return false;
     defer allocator.free(dest);
+    const existing = readFile(allocator, options.io, dest) catch null;
+    defer if (existing) |bytes| allocator.free(bytes);
+    if (existing) |bytes| {
+        if (std.mem.eql(u8, bytes, text)) {
+            options.out.print("unchanged {s}\n", .{dest}) catch {};
+            return true;
+        }
+    }
     if (!options.apply) {
         options.out.print("write {s}\n", .{dest}) catch {};
         return true;
     }
-    writeFile(options.io, dest, text) catch return false;
+    if (existing) |bytes| backupOnce(allocator, options, dest, bytes) catch return false;
+    writeFile(allocator, options.io, dest, text) catch return false;
     options.out.print("wrote {s}\n", .{dest}) catch {};
     return true;
+}
+
+/// Compares a computed config with the file. A match writes nothing, a dry run
+/// prints the path and `--apply` backs up once and replaces the file atomically.
+fn commitConfig(
+    allocator: std.mem.Allocator,
+    options: Options,
+    path: []const u8,
+    existing: ?[]const u8,
+    next: []const u8,
+) u8 {
+    if (existing) |bytes| {
+        if (std.mem.eql(u8, bytes, next)) {
+            options.out.print("unchanged {s}\n", .{path}) catch {};
+            return exit_ok;
+        }
+    }
+    if (!options.apply) {
+        options.out.print("write {s}\n", .{path}) catch {};
+        return exit_ok;
+    }
+    if (existing) |bytes| {
+        backupOnce(allocator, options, path, bytes) catch {
+            options.err.print("davinci: could not write the backup of {s}\n", .{path}) catch {};
+            return exit_error;
+        };
+    }
+    writeFile(allocator, options.io, path, next) catch {
+        options.err.print("davinci: could not write {s}\n", .{path}) catch {};
+        return exit_error;
+    };
+    options.out.print("wrote {s}\n", .{path}) catch {};
+    return exit_ok;
 }
 
 fn jsonString(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     return std.json.Stringify.valueAlloc(allocator, text, .{});
 }
 
-fn runCommand(allocator: std.mem.Allocator, io: std.Io, argv: []const []const u8) !bool {
-    const result = std.process.run(allocator, io, .{ .argv = argv }) catch return false;
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
+fn joinHome(allocator: std.mem.Allocator, home: []const u8, parts: []const []const u8) ![]u8 {
+    var out = try allocator.dupe(u8, home);
+    errdefer allocator.free(out);
+    for (parts) |part| {
+        const next = try std.fs.path.join(allocator, &.{ out, part });
+        allocator.free(out);
+        out = next;
     }
-    return switch (result.term) {
-        .exited => |code| code == 0,
-        else => false,
-    };
+    return out;
 }
 
-fn setupClaude(allocator: std.mem.Allocator, options: Options, home: []const u8, executable: []const u8, skill: []const u8) u8 {
-    const config_path = std.fs.path.join(allocator, &.{ home, ".claude.json" }) catch return exit_error;
+fn setupClaude(allocator: std.mem.Allocator, options: Options, home: []const u8, executable: []const u8) u8 {
+    const config_path = joinHome(allocator, home, &.{".claude.json"}) catch return exit_error;
     defer allocator.free(config_path);
-    const skill_dir = std.fs.path.join(allocator, &.{ home, ".claude", "skills", "davinci" }) catch return exit_error;
-    defer allocator.free(skill_dir);
-    const text = readFile(allocator, options.io, config_path) catch null;
-    defer if (text) |bytes| allocator.free(bytes);
-    const existing = if (text) |bytes| std.mem.indexOf(u8, bytes, "\"davinci\"") != null else false;
-
-    const claude_installed = options.probe_commands and runCommand(allocator, options.io, &.{ "claude", "--version" }) catch false;
-    const add_argv = [_][]const u8{ "claude", "mcp", "add", "--scope", "user", "davinci", "--", executable, "mcp" };
-
-    if (existing and !options.force) {
-        options.err.writeAll("davinci: claude already has a davinci MCP entry; pass --force to replace it\n") catch {};
+    const existing_owned = readFile(allocator, options.io, config_path) catch {
+        options.err.writeAll("davinci: could not read ~/.claude.json\n") catch {};
         return exit_error;
-    }
-    if (!options.apply) {
-        options.out.writeAll("run: claude mcp add --scope user davinci -- ") catch {};
-        options.out.writeAll(executable) catch {};
-        options.out.writeAll(" mcp\n") catch {};
-        _ = copySkill(allocator, options, skill_dir, skill) catch return exit_error;
-        return exit_ok;
-    }
-    if (existing and options.force and claude_installed) {
-        _ = runCommand(allocator, options.io, &.{ "claude", "mcp", "remove", "--scope", "user", "davinci" }) catch false;
-    }
-    if (claude_installed) {
-        if (runCommand(allocator, options.io, &add_argv) catch false) {
-            options.out.print("ran: claude mcp add --scope user davinci -- {s} mcp\n", .{executable}) catch {};
-            _ = copySkill(allocator, options, skill_dir, skill) catch return exit_error;
-            return exit_ok;
-        }
-    }
-    // Without the claude CLI, write the same user-scope entry directly.
-    var arena = std.heap.ArenaAllocator.init(allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var parsed: std.json.Parsed(std.json.Value) = blk: {
-        if (text) |bytes| {
-            if (std.json.parseFromSlice(std.json.Value, a, bytes, .{})) |value| break :blk value else |_| {}
-        }
-        const empty = std.json.parseFromSlice(std.json.Value, a, "{}", .{}) catch return exit_error;
-        break :blk empty;
     };
-    defer parsed.deinit();
-    if (parsed.value != .object) {
+    defer if (existing_owned) |bytes| allocator.free(bytes);
+    const existing: []const u8 = existing_owned orelse "";
+    const quoted = jsonString(allocator, executable) catch return exit_error;
+    defer allocator.free(quoted);
+    const entry = std.fmt.allocPrint(
+        allocator,
+        "{{\"type\":\"stdio\",\"command\":{s},\"args\":[\"mcp\"]}}",
+        .{quoted},
+    ) catch return exit_error;
+    defer allocator.free(entry);
+    const patched = patchJSONObject(allocator, existing, "mcpServers", "davinci", entry) catch {
         options.err.writeAll("davinci: ~/.claude.json is not a JSON object\n") catch {};
         return exit_error;
-    }
-    var root = parsed.value.object;
-    var servers: std.json.ObjectMap = .empty;
-    if (root.get("mcpServers")) |value| {
-        if (value == .object) servers = value.object;
-    }
-    var entry: std.json.ObjectMap = .empty;
-    entry.put(a, "type", .{ .string = "stdio" }) catch return exit_error;
-    entry.put(a, "command", .{ .string = executable }) catch return exit_error;
-    var args: std.json.Array = .init(a);
-    args.append(.{ .string = "mcp" }) catch return exit_error;
-    entry.put(a, "args", .{ .array = args }) catch return exit_error;
-    servers.put(a, "davinci", .{ .object = entry }) catch return exit_error;
-    root.put(a, "mcpServers", .{ .object = servers }) catch return exit_error;
-    const rendered = std.json.Stringify.valueAlloc(a, std.json.Value{ .object = root }, .{ .whitespace = .indent_2 }) catch return exit_error;
-    writeFile(options.io, config_path, rendered) catch {
-        options.err.writeAll("davinci: could not write ~/.claude.json\n") catch {};
+    };
+    defer allocator.free(patched);
+    return commitConfig(allocator, options, config_path, existing_owned, patched);
+}
+
+fn setupOpencode(allocator: std.mem.Allocator, options: Options, home: []const u8, executable: []const u8) u8 {
+    const config_path = joinHome(allocator, home, &.{ ".config", "opencode", "opencode.json" }) catch return exit_error;
+    defer allocator.free(config_path);
+    const existing_owned = readFile(allocator, options.io, config_path) catch {
+        options.err.writeAll("davinci: could not read the opencode config\n") catch {};
         return exit_error;
     };
-    options.out.writeAll("wrote ~/.claude.json (claude CLI not found; manual step: claude mcp add --scope user davinci -- ") catch {};
-    options.out.writeAll(executable) catch {};
-    options.out.writeAll(" mcp)\n") catch {};
-    _ = copySkill(allocator, options, skill_dir, skill) catch return exit_error;
-    return exit_ok;
+    defer if (existing_owned) |bytes| allocator.free(bytes);
+    const existing: []const u8 = existing_owned orelse "";
+    const quoted = jsonString(allocator, executable) catch return exit_error;
+    defer allocator.free(quoted);
+    const entry = std.fmt.allocPrint(
+        allocator,
+        "{{\"type\":\"local\",\"command\":[{s},\"mcp\"],\"enabled\":true}}",
+        .{quoted},
+    ) catch return exit_error;
+    defer allocator.free(entry);
+    const patched = patchJSONObject(allocator, existing, "mcp", "davinci", entry) catch {
+        options.err.writeAll("davinci: opencode config is not a JSON object\n") catch {};
+        return exit_error;
+    };
+    defer allocator.free(patched);
+    return commitConfig(allocator, options, config_path, existing_owned, patched);
 }
 
 const codex_header = "[mcp_servers.davinci]";
+const codex_env_vars = [_][]const u8{ "DAVINCI_PANE", "DAVINCI_SOCKET", "TERM_PROGRAM" };
 
-fn patchCodexToml(allocator: std.mem.Allocator, text: []const u8, executable: []const u8) ![]u8 {
-    const block = try std.fmt.allocPrint(allocator, "{s}\ncommand = \"{s}\"\nargs = [\"mcp\"]\n", .{ codex_header, executable });
-    defer allocator.free(block);
+fn tomlString(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
-    var replaced = false;
-    var skipping = false;
-    var lines = std.mem.splitScalar(u8, text, '\n');
-    while (lines.next()) |line| {
-        const trimmed = std.mem.trim(u8, line, " \t\r");
-        if (std.mem.startsWith(u8, trimmed, "[")) {
-            const is_davinci = std.mem.eql(u8, trimmed, codex_header);
-            skipping = false;
-            if (is_davinci) {
-                skipping = true;
-                replaced = true;
-                try out.appendSlice(allocator, block);
-                continue;
-            }
+    try out.append(allocator, '"');
+    for (text) |byte| {
+        switch (byte) {
+            '\\' => try out.appendSlice(allocator, "\\\\"),
+            '"' => try out.appendSlice(allocator, "\\\""),
+            '\n' => try out.appendSlice(allocator, "\\n"),
+            '\r' => try out.appendSlice(allocator, "\\r"),
+            '\t' => try out.appendSlice(allocator, "\\t"),
+            else => try out.append(allocator, byte),
         }
-        if (skipping) continue;
-        try out.appendSlice(allocator, line);
-        try out.append(allocator, '\n');
     }
-    if (!replaced) {
-        if (out.items.len != 0 and out.items[out.items.len - 1] != '\n') try out.append(allocator, '\n');
-        if (out.items.len != 0) try out.append(allocator, '\n');
-        try out.appendSlice(allocator, block);
-    }
-    while (out.items.len > 1 and out.items[out.items.len - 1] == '\n' and out.items[out.items.len - 2] == '\n') {
-        _ = out.pop();
-    }
+    try out.append(allocator, '"');
     return out.toOwnedSlice(allocator);
 }
 
-fn setupCodex(allocator: std.mem.Allocator, options: Options, home: []const u8, executable: []const u8, skill: []const u8) u8 {
-    const config_path = std.fs.path.join(allocator, &.{ home, ".codex", "config.toml" }) catch return exit_error;
-    defer allocator.free(config_path);
-    const backup_path = std.fmt.allocPrint(allocator, "{s}.bak", .{config_path}) catch return exit_error;
-    defer allocator.free(backup_path);
-    const skill_dir = std.fs.path.join(allocator, &.{ home, ".codex", "skills", "davinci" }) catch return exit_error;
-    defer allocator.free(skill_dir);
-    const text_opt = readFile(allocator, options.io, config_path) catch null;
-    defer if (text_opt) |bytes| allocator.free(bytes);
-    const current = text_opt orelse "";
-    const has_section = std.mem.indexOf(u8, current, codex_header) != null;
-    if (has_section and !options.force) {
-        options.err.writeAll("davinci: codex already has a davinci MCP entry; pass --force to replace it\n") catch {};
-        return exit_error;
+fn codexBlock(allocator: std.mem.Allocator, executable: []const u8) ![]u8 {
+    const quoted = try tomlString(allocator, executable);
+    defer allocator.free(quoted);
+    var block: std.ArrayList(u8) = .empty;
+    errdefer block.deinit(allocator);
+    try block.appendSlice(allocator, codex_header ++ "\n");
+    try block.appendSlice(allocator, "command = ");
+    try block.appendSlice(allocator, quoted);
+    try block.appendSlice(allocator, "\nargs = [\"mcp\"]\n");
+    try block.appendSlice(allocator, "env_vars = [");
+    for (codex_env_vars, 0..) |name, index| {
+        if (index != 0) try block.appendSlice(allocator, ", ");
+        try block.append(allocator, '"');
+        try block.appendSlice(allocator, name);
+        try block.append(allocator, '"');
     }
-    const patched = patchCodexToml(allocator, current, executable) catch return exit_error;
-    defer allocator.free(patched);
-    if (!options.apply) {
-        options.out.print("backup {s} -> {s}\n", .{ config_path, backup_path }) catch {};
-        options.out.print("write {s}:\n{s}", .{ config_path, patched }) catch {};
-        _ = copySkill(allocator, options, skill_dir, skill) catch return exit_error;
-        options.out.writeAll("skill: copy to the folder your Codex install reads skills from; ~/.codex/skills/ is the default\n") catch {};
-        return exit_ok;
-    }
-    if (text_opt) |bytes| {
-        writeFile(options.io, backup_path, bytes) catch {
-            options.err.writeAll("davinci: could not write the codex config backup\n") catch {};
-            return exit_error;
-        };
-    }
-    writeFile(options.io, config_path, patched) catch {
-        options.err.writeAll("davinci: could not write ~/.codex/config.toml\n") catch {};
-        return exit_error;
-    };
-    options.out.print("wrote {s}\n", .{config_path}) catch {};
-    _ = copySkill(allocator, options, skill_dir, skill) catch return exit_error;
-    return exit_ok;
+    try block.appendSlice(allocator, "]\n");
+    return block.toOwnedSlice(allocator);
 }
 
-fn setupOpencode(allocator: std.mem.Allocator, options: Options, home: []const u8, executable: []const u8, skill: []const u8) u8 {
-    const config_path = std.fs.path.join(allocator, &.{ home, ".config", "opencode", "opencode.json" }) catch return exit_error;
-    defer allocator.free(config_path);
-    const skill_dir = std.fs.path.join(allocator, &.{ home, ".config", "opencode", "skills", "davinci" }) catch return exit_error;
-    defer allocator.free(skill_dir);
-    const text_opt = readFile(allocator, options.io, config_path) catch null;
-    defer if (text_opt) |bytes| allocator.free(bytes);
-    var arena = std.heap.ArenaAllocator.init(allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var parsed: std.json.Parsed(std.json.Value) = blk: {
-        if (text_opt) |bytes| {
-            if (std.json.parseFromSlice(std.json.Value, a, bytes, .{})) |value| break :blk value else |_| {}
+const TomlLine = struct {
+    start: usize,
+    content_end: usize,
+    end: usize,
+    trimmed: []const u8,
+    header: ?[]const u8,
+};
+
+fn tomlLines(allocator: std.mem.Allocator, text: []const u8) ![]TomlLine {
+    var lines: std.ArrayList(TomlLine) = .empty;
+    errdefer lines.deinit(allocator);
+    var start: usize = 0;
+    while (start < text.len) {
+        const newline = std.mem.indexOfScalarPos(u8, text, start, '\n');
+        const end = if (newline) |index| index + 1 else text.len;
+        var content_end = if (newline) |index| index else text.len;
+        if (content_end > start and text[content_end - 1] == '\r') content_end -= 1;
+        const content = std.mem.trim(u8, text[start..content_end], " \t\r");
+        var header: ?[]const u8 = null;
+        const before_comment = if (std.mem.indexOfScalar(u8, content, '#')) |hash| content[0..hash] else content;
+        const name = std.mem.trim(u8, before_comment, " \t\r");
+        if (name.len >= 2 and name[0] == '[' and name[name.len - 1] == ']') header = name;
+        try lines.append(allocator, .{
+            .start = start,
+            .content_end = content_end,
+            .end = end,
+            .trimmed = content,
+            .header = header,
+        });
+        start = end;
+    }
+    return lines.toOwnedSlice(allocator);
+}
+
+/// Replaces only the `[mcp_servers.davinci]` section and appends it when it is
+/// absent. Every other line of the file stays byte for byte.
+fn patchCodexToml(allocator: std.mem.Allocator, text: []const u8, executable: []const u8) ![]u8 {
+    const block = try codexBlock(allocator, executable);
+    defer allocator.free(block);
+    const lines = try tomlLines(allocator, text);
+    defer allocator.free(lines);
+    var found: ?usize = null;
+    for (lines, 0..) |line, index| {
+        if (line.header) |name| {
+            if (std.mem.eql(u8, name, codex_header)) {
+                found = index;
+                break;
+            }
         }
-        break :blk std.json.parseFromSlice(std.json.Value, a, "{}", .{}) catch return exit_error;
+    }
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    if (found) |start_line| {
+        var end_line = lines.len;
+        var next_line = start_line + 1;
+        while (next_line < lines.len) : (next_line += 1) {
+            if (lines[next_line].header != null) {
+                end_line = next_line;
+                break;
+            }
+        }
+        // Keep blank lines that separated the old section from the next one.
+        var keep_from = end_line;
+        while (keep_from > start_line + 1 and lines[keep_from - 1].trimmed.len == 0) {
+            keep_from -= 1;
+        }
+        const replace_start = lines[start_line].start;
+        const replace_end = lines[keep_from - 1].end;
+        try out.appendSlice(allocator, text[0..replace_start]);
+        try out.appendSlice(allocator, block);
+        try out.appendSlice(allocator, text[replace_end..]);
+        return out.toOwnedSlice(allocator);
+    }
+    try out.appendSlice(allocator, text);
+    if (out.items.len != 0) {
+        if (out.items[out.items.len - 1] != '\n') try out.append(allocator, '\n');
+        if (out.items.len == 1 or out.items[out.items.len - 2] != '\n') try out.append(allocator, '\n');
+    }
+    try out.appendSlice(allocator, block);
+    return out.toOwnedSlice(allocator);
+}
+
+fn setupCodex(allocator: std.mem.Allocator, options: Options, home: []const u8, executable: []const u8) u8 {
+    const config_path = joinHome(allocator, home, &.{ ".codex", "config.toml" }) catch return exit_error;
+    defer allocator.free(config_path);
+    const existing_owned = readFile(allocator, options.io, config_path) catch {
+        options.err.writeAll("davinci: could not read ~/.codex/config.toml\n") catch {};
+        return exit_error;
     };
+    defer if (existing_owned) |bytes| allocator.free(bytes);
+    const current: []const u8 = existing_owned orelse "";
+    const patched = patchCodexToml(allocator, current, executable) catch return exit_error;
+    defer allocator.free(patched);
+    return commitConfig(allocator, options, config_path, existing_owned, patched);
+}
+
+// ---------------------------------------------------------------- JSON patch
+
+const JsonSpan = struct { start: usize, end: usize };
+
+const JsonScanner = struct {
+    text: []const u8,
+    pos: usize = 0,
+
+    fn skipWhitespace(self: *JsonScanner) void {
+        while (self.pos < self.text.len) {
+            switch (self.text[self.pos]) {
+                ' ', '\t', '\r', '\n' => self.pos += 1,
+                else => break,
+            }
+        }
+    }
+
+    fn scanString(self: *JsonScanner) !void {
+        if (self.pos >= self.text.len or self.text[self.pos] != '"') return error.InvalidJSON;
+        self.pos += 1;
+        while (self.pos < self.text.len) {
+            const byte = self.text[self.pos];
+            self.pos += 1;
+            if (byte == '\\') {
+                if (self.pos >= self.text.len) return error.InvalidJSON;
+                self.pos += 1;
+            } else if (byte == '"') {
+                return;
+            } else if (byte < 0x20) {
+                return error.InvalidJSON;
+            }
+        }
+        return error.InvalidJSON;
+    }
+
+    fn scanValue(self: *JsonScanner) !void {
+        self.skipWhitespace();
+        if (self.pos >= self.text.len) return error.InvalidJSON;
+        switch (self.text[self.pos]) {
+            '"' => try self.scanString(),
+            '{' => {
+                self.pos += 1;
+                self.skipWhitespace();
+                if (self.pos < self.text.len and self.text[self.pos] == '}') {
+                    self.pos += 1;
+                    return;
+                }
+                while (true) {
+                    self.skipWhitespace();
+                    try self.scanString();
+                    self.skipWhitespace();
+                    if (self.pos >= self.text.len or self.text[self.pos] != ':') return error.InvalidJSON;
+                    self.pos += 1;
+                    try self.scanValue();
+                    self.skipWhitespace();
+                    if (self.pos >= self.text.len) return error.InvalidJSON;
+                    if (self.text[self.pos] == ',') {
+                        self.pos += 1;
+                        continue;
+                    }
+                    if (self.text[self.pos] == '}') {
+                        self.pos += 1;
+                        return;
+                    }
+                    return error.InvalidJSON;
+                }
+            },
+            '[' => {
+                self.pos += 1;
+                self.skipWhitespace();
+                if (self.pos < self.text.len and self.text[self.pos] == ']') {
+                    self.pos += 1;
+                    return;
+                }
+                while (true) {
+                    try self.scanValue();
+                    self.skipWhitespace();
+                    if (self.pos >= self.text.len) return error.InvalidJSON;
+                    if (self.text[self.pos] == ',') {
+                        self.pos += 1;
+                        continue;
+                    }
+                    if (self.text[self.pos] == ']') {
+                        self.pos += 1;
+                        return;
+                    }
+                    return error.InvalidJSON;
+                }
+            },
+            else => {
+                const start = self.pos;
+                while (self.pos < self.text.len) {
+                    switch (self.text[self.pos]) {
+                        ' ', '\t', '\r', '\n', ',', '}', ']' => break,
+                        else => self.pos += 1,
+                    }
+                }
+                if (self.pos == start) return error.InvalidJSON;
+            },
+        }
+    }
+};
+
+fn decodeJsonKey(allocator: std.mem.Allocator, raw: []const u8) ![]u8 {
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, raw, .{});
     defer parsed.deinit();
-    if (parsed.value != .object) {
-        options.err.writeAll("davinci: opencode config is not a JSON object\n") catch {};
-        return exit_error;
+    if (parsed.value != .string) return error.InvalidJSON;
+    return allocator.dupe(u8, parsed.value.string);
+}
+
+/// Finds the byte span of a top-level object's value.
+fn findTopLevelValue(allocator: std.mem.Allocator, text: []const u8, key: []const u8) !?JsonSpan {
+    var scanner: JsonScanner = .{ .text = text };
+    scanner.skipWhitespace();
+    if (scanner.pos >= text.len or text[scanner.pos] != '{') return error.InvalidJSON;
+    scanner.pos += 1;
+    while (true) {
+        scanner.skipWhitespace();
+        if (scanner.pos >= text.len) return error.InvalidJSON;
+        if (text[scanner.pos] == '}') return null;
+        const key_start = scanner.pos;
+        try scanner.scanString();
+        const raw_key = text[key_start..scanner.pos];
+        const decoded = try decodeJsonKey(allocator, raw_key);
+        defer allocator.free(decoded);
+        scanner.skipWhitespace();
+        if (scanner.pos >= text.len or text[scanner.pos] != ':') return error.InvalidJSON;
+        scanner.pos += 1;
+        scanner.skipWhitespace();
+        const value_start = scanner.pos;
+        try scanner.scanValue();
+        const value_end = scanner.pos;
+        if (std.mem.eql(u8, decoded, key)) return .{ .start = value_start, .end = value_end };
+        scanner.skipWhitespace();
+        if (scanner.pos >= text.len) return error.InvalidJSON;
+        if (text[scanner.pos] == ',') {
+            scanner.pos += 1;
+            continue;
+        }
+        if (text[scanner.pos] == '}') return null;
+        return error.InvalidJSON;
     }
-    var root = parsed.value.object;
-    var mcp: std.json.ObjectMap = .empty;
-    if (root.get("mcp")) |value| {
-        if (value == .object) mcp = value.object;
+}
+
+const ObjectEntry = struct {
+    span: JsonSpan,
+    has_members: bool,
+    open: usize,
+    close: usize,
+};
+
+/// Finds one entry inside an object value and the object's braces.
+fn findObjectEntry(allocator: std.mem.Allocator, text: []const u8, object: JsonSpan, key: []const u8) !ObjectEntry {
+    var scanner: JsonScanner = .{ .text = text[object.start..object.end] };
+    const base = object.start;
+    scanner.pos = 0;
+    scanner.skipWhitespace();
+    if (scanner.pos >= scanner.text.len or scanner.text[scanner.pos] != '{') return error.InvalidJSON;
+    const open = base + scanner.pos;
+    scanner.pos += 1;
+    var has_members = false;
+    while (true) {
+        scanner.skipWhitespace();
+        if (scanner.pos >= scanner.text.len) return error.InvalidJSON;
+        if (scanner.text[scanner.pos] == '}') {
+            return .{ .span = .{ .start = 0, .end = 0 }, .has_members = has_members, .open = open, .close = base + scanner.pos };
+        }
+        has_members = true;
+        const entry_start = scanner.pos;
+        try scanner.scanString();
+        const raw_key = scanner.text[entry_start..scanner.pos];
+        const decoded = try decodeJsonKey(allocator, raw_key);
+        defer allocator.free(decoded);
+        scanner.skipWhitespace();
+        if (scanner.pos >= scanner.text.len or scanner.text[scanner.pos] != ':') return error.InvalidJSON;
+        scanner.pos += 1;
+        try scanner.scanValue();
+        const entry_end = scanner.pos;
+        if (std.mem.eql(u8, decoded, key)) {
+            return .{ .span = .{ .start = base + entry_start, .end = base + entry_end }, .has_members = true, .open = open, .close = 0 };
+        }
+        scanner.skipWhitespace();
+        if (scanner.pos >= scanner.text.len) return error.InvalidJSON;
+        if (scanner.text[scanner.pos] == ',') {
+            scanner.pos += 1;
+            continue;
+        }
+        if (scanner.text[scanner.pos] == '}') {
+            return .{ .span = .{ .start = 0, .end = 0 }, .has_members = true, .open = open, .close = base + scanner.pos };
+        }
+        return error.InvalidJSON;
     }
-    if (mcp.get("davinci") != null and !options.force) {
-        options.err.writeAll("davinci: opencode already has a davinci MCP entry; pass --force to replace it\n") catch {};
-        return exit_error;
+}
+
+/// Replaces only `<container>.<entry>` in a top-level JSON object and inserts
+/// it when absent. Every other byte of the file is kept.
+fn patchJSONObject(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+    container_key: []const u8,
+    entry_key: []const u8,
+    entry_json: []const u8,
+) ![]u8 {
+    const trimmed = std.mem.trim(u8, text, " \t\r\n");
+    if (trimmed.len == 0) {
+        return std.fmt.allocPrint(
+            allocator,
+            "{{\n  \"{s}\": {{\n    \"{s}\": {s}\n  }}\n}}\n",
+            .{ container_key, entry_key, entry_json },
+        );
     }
-    var entry: std.json.ObjectMap = .empty;
-    entry.put(a, "type", .{ .string = "local" }) catch return exit_error;
-    var command: std.json.Array = .init(a);
-    command.append(.{ .string = executable }) catch return exit_error;
-    command.append(.{ .string = "mcp" }) catch return exit_error;
-    entry.put(a, "command", .{ .array = command }) catch return exit_error;
-    entry.put(a, "enabled", .{ .bool = true }) catch return exit_error;
-    mcp.put(a, "davinci", .{ .object = entry }) catch return exit_error;
-    root.put(a, "mcp", .{ .object = mcp }) catch return exit_error;
-    const rendered = std.json.Stringify.valueAlloc(a, std.json.Value{ .object = root }, .{ .whitespace = .indent_2 }) catch return exit_error;
-    if (!options.apply) {
-        options.out.print("write {s}:\n{s}\n", .{ config_path, rendered }) catch {};
-        _ = copySkill(allocator, options, skill_dir, skill) catch return exit_error;
-        return exit_ok;
+    // Validate the whole document before any span logic runs.
+    {
+        const parsed = std.json.parseFromSlice(std.json.Value, allocator, text, .{}) catch return error.InvalidJSON;
+        defer parsed.deinit();
+        if (parsed.value != .object) return error.InvalidJSON;
     }
-    writeFile(options.io, config_path, rendered) catch {
-        options.err.writeAll("davinci: could not write the opencode config\n") catch {};
-        return exit_error;
-    };
-    options.out.print("wrote {s}\n", .{config_path}) catch {};
-    _ = copySkill(allocator, options, skill_dir, skill) catch return exit_error;
-    return exit_ok;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    const container = try findTopLevelValue(allocator, text, container_key);
+    if (container) |object_span| {
+        const found = try findObjectEntry(allocator, text, object_span, entry_key);
+        if (found.span.end != 0) {
+            try out.appendSlice(allocator, text[0..found.span.start]);
+            try out.append(allocator, '"');
+            try out.appendSlice(allocator, entry_key);
+            try out.appendSlice(allocator, "\": ");
+            try out.appendSlice(allocator, entry_json);
+            try out.appendSlice(allocator, text[found.span.end..]);
+            return out.toOwnedSlice(allocator);
+        }
+        if (!found.has_members) {
+            try out.appendSlice(allocator, text[0 .. found.open + 1]);
+            try out.append(allocator, '"');
+            try out.appendSlice(allocator, entry_key);
+            try out.appendSlice(allocator, "\": ");
+            try out.appendSlice(allocator, entry_json);
+            try out.appendSlice(allocator, text[found.open + 1 ..]);
+            return out.toOwnedSlice(allocator);
+        }
+        try out.appendSlice(allocator, text[0..found.close]);
+        try out.appendSlice(allocator, ", \"");
+        try out.appendSlice(allocator, entry_key);
+        try out.appendSlice(allocator, "\": ");
+        try out.appendSlice(allocator, entry_json);
+        try out.appendSlice(allocator, text[found.close..]);
+        return out.toOwnedSlice(allocator);
+    }
+
+    // No container: insert it into the top-level object.
+    var scanner: JsonScanner = .{ .text = text };
+    scanner.skipWhitespace();
+    const open = scanner.pos;
+    scanner.pos += 1;
+    while (true) {
+        scanner.skipWhitespace();
+        if (scanner.pos >= text.len) return error.InvalidJSON;
+        if (text[scanner.pos] == '}') {
+            const close = scanner.pos;
+            var has_members = false;
+            var probe = open + 1;
+            while (probe < close) : (probe += 1) {
+                switch (text[probe]) {
+                    ' ', '\t', '\r', '\n' => continue,
+                    else => {
+                        has_members = true;
+                        break;
+                    },
+                }
+            }
+            try out.appendSlice(allocator, text[0..close]);
+            if (has_members) {
+                try out.appendSlice(allocator, ", \"");
+            } else {
+                try out.appendSlice(allocator, "\"");
+            }
+            try out.appendSlice(allocator, container_key);
+            try out.appendSlice(allocator, "\": {\"");
+            try out.appendSlice(allocator, entry_key);
+            try out.appendSlice(allocator, "\": ");
+            try out.appendSlice(allocator, entry_json);
+            try out.appendSlice(allocator, "}}");
+            try out.appendSlice(allocator, text[close..]);
+            return out.toOwnedSlice(allocator);
+        }
+        try scanner.scanString();
+        scanner.skipWhitespace();
+        if (scanner.pos >= text.len or text[scanner.pos] != ':') return error.InvalidJSON;
+        scanner.pos += 1;
+        try scanner.scanValue();
+        scanner.skipWhitespace();
+        if (scanner.pos >= text.len) return error.InvalidJSON;
+        if (text[scanner.pos] == ',') {
+            scanner.pos += 1;
+            continue;
+        }
+        if (text[scanner.pos] == '}') {
+            const close = scanner.pos;
+            try out.appendSlice(allocator, text[0..close]);
+            try out.appendSlice(allocator, ", \"");
+            try out.appendSlice(allocator, container_key);
+            try out.appendSlice(allocator, "\": {\"");
+            try out.appendSlice(allocator, entry_key);
+            try out.appendSlice(allocator, "\": ");
+            try out.appendSlice(allocator, entry_json);
+            try out.appendSlice(allocator, "}}");
+            try out.appendSlice(allocator, text[close..]);
+            return out.toOwnedSlice(allocator);
+        }
+        return error.InvalidJSON;
+    }
 }
 
 const testing = std.testing;
@@ -405,113 +797,318 @@ fn tmpDirPath(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]u8 {
     return allocator.dupe(u8, buffer[0..length]);
 }
 
-test "setup codex and opencode write config and skill under a temp home" {
+const TestEnv = struct {
+    home: []u8,
+    skill: []u8,
+    out: std.Io.Writer.Allocating,
+    err: std.Io.Writer.Allocating,
+
+    fn init(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !TestEnv {
+        const home = try tmpDirPath(allocator, tmp);
+        return .{
+            .home = home,
+            .skill = try std.fs.path.join(allocator, &.{ home, "source-skill.md" }),
+            .out = .init(allocator),
+            .err = .init(allocator),
+        };
+    }
+
+    fn deinit(self: *TestEnv, allocator: std.mem.Allocator) void {
+        allocator.free(self.home);
+        allocator.free(self.skill);
+        self.out.deinit();
+        self.err.deinit();
+    }
+
+    fn options(self: *TestEnv, executable: []const u8) Options {
+        return .{
+            .io = testing.io,
+            .out = &self.out.writer,
+            .err = &self.err.writer,
+            .home = self.home,
+            .executable = executable,
+            .skill_path = self.skill,
+            .probe_commands = false,
+        };
+    }
+};
+
+fn writeTestSkill(env: *TestEnv) !void {
+    try std.Io.Dir.cwd().writeFile(testing.io, .{
+        .sub_path = env.skill,
+        .data = "---\nname: davinci\ndescription: test skill\n---\n",
+    });
+}
+
+fn readOptional(allocator: std.mem.Allocator, path: []const u8) !?[]u8 {
+    return std.Io.Dir.cwd().readFileAlloc(testing.io, path, allocator, .limited(1024 * 1024)) catch |failure| switch (failure) {
+        error.FileNotFound, error.NotDir => null,
+        else => return failure,
+    };
+}
+
+test "setup first install writes every config, skill and codex env_vars in a temp home" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const home = try tmpDirPath(testing.allocator, &tmp);
-    defer testing.allocator.free(home);
+    var env = try TestEnv.init(testing.allocator, &tmp);
+    defer env.deinit(testing.allocator);
+    try writeTestSkill(&env);
 
-    var skill_tmp = testing.tmpDir(.{});
-    defer skill_tmp.cleanup();
-    const skill_dir = try tmpDirPath(testing.allocator, &skill_tmp);
-    defer testing.allocator.free(skill_dir);
-    const skill_path = try std.fs.path.join(testing.allocator, &.{ skill_dir, "SKILL.md" });
-    defer testing.allocator.free(skill_path);
-    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = skill_path, .data = "---\nname: davinci\n---\n" });
+    const base = env.options("/Applications/daVinci.app/Contents/Resources/bin/davinci");
+    var apply = base;
+    apply.apply = true;
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "codex", "--apply" }, apply));
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "opencode", "--apply" }, apply));
 
-    var out: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer out.deinit();
-    var err: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer err.deinit();
-    const base: Options = .{
-        .io = testing.io,
-        .out = &out.writer,
-        .err = &err.writer,
-        .home = home,
-        .executable = "/opt/davinci",
-        .skill_path = skill_path,
-        .probe_commands = false,
-    };
+    const claude_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".claude.json" });
+    defer testing.allocator.free(claude_path);
+    const claude = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(claude);
+    try testing.expect(std.mem.indexOf(u8, claude, "\"davinci\"") != null);
+    try testing.expect(std.mem.indexOf(u8, claude, "/Applications/daVinci.app/Contents/Resources/bin/davinci") != null);
+    try testing.expect(std.mem.indexOf(u8, claude, "\"args\":[\"mcp\"]") != null);
 
-    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "codex", "--apply" }, base));
-    const codex_path = try std.fs.path.join(testing.allocator, &.{ home, ".codex", "config.toml" });
+    const codex_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".codex", "config.toml" });
     defer testing.allocator.free(codex_path);
-    const codex_text = try std.Io.Dir.cwd().readFileAlloc(testing.io, codex_path, testing.allocator, .limited(4096));
-    defer testing.allocator.free(codex_text);
-    try testing.expect(std.mem.indexOf(u8, codex_text, "[mcp_servers.davinci]") != null);
-    try testing.expect(std.mem.indexOf(u8, codex_text, "/opt/davinci") != null);
-    const copied = try std.fs.path.join(testing.allocator, &.{ home, ".codex", "skills", "davinci", "SKILL.md" });
-    defer testing.allocator.free(copied);
-    const copied_text = try std.Io.Dir.cwd().readFileAlloc(testing.io, copied, testing.allocator, .limited(1024));
-    defer testing.allocator.free(copied_text);
+    const codex = (try readOptional(testing.allocator, codex_path)).?;
+    defer testing.allocator.free(codex);
+    try testing.expect(std.mem.indexOf(u8, codex, "[mcp_servers.davinci]") != null);
+    try testing.expect(std.mem.indexOf(u8, codex, "command = \"/Applications/daVinci.app/Contents/Resources/bin/davinci\"") != null);
+    try testing.expect(std.mem.indexOf(u8, codex, "args = [\"mcp\"]") != null);
+    try testing.expect(std.mem.indexOf(u8, codex, "env_vars = [\"DAVINCI_PANE\", \"DAVINCI_SOCKET\", \"TERM_PROGRAM\"]") != null);
 
-    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "opencode", "--apply" }, base));
-    const opencode_path = try std.fs.path.join(testing.allocator, &.{ home, ".config", "opencode", "opencode.json" });
+    const opencode_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".config", "opencode", "opencode.json" });
     defer testing.allocator.free(opencode_path);
-    const opencode_text = try std.Io.Dir.cwd().readFileAlloc(testing.io, opencode_path, testing.allocator, .limited(4096));
-    defer testing.allocator.free(opencode_text);
-    try testing.expect(std.mem.indexOf(u8, opencode_text, "\"davinci\"") != null);
-}
+    const opencode = (try readOptional(testing.allocator, opencode_path)).?;
+    defer testing.allocator.free(opencode);
+    try testing.expect(std.mem.indexOf(u8, opencode, "\"davinci\"") != null);
+    try testing.expect(std.mem.indexOf(u8, opencode, "/Applications/daVinci.app/Contents/Resources/bin/davinci") != null);
 
-test "setup refuses an existing entry without --force and dry run changes nothing" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const home = try tmpDirPath(testing.allocator, &tmp);
-    defer testing.allocator.free(home);
-    const config_path = try std.fs.path.join(testing.allocator, &.{ home, ".codex", "config.toml" });
-    defer testing.allocator.free(config_path);
-    try std.Io.Dir.cwd().createDirPath(testing.io, std.fs.path.dirname(config_path).?);
-    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = config_path, .data = "[mcp_servers.davinci]\ncommand = \"old\"\n" });
-
-    var out: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer out.deinit();
-    var err: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer err.deinit();
-    const base: Options = .{
-        .io = testing.io,
-        .out = &out.writer,
-        .err = &err.writer,
-        .home = home,
-        .executable = "/opt/davinci",
-        .skill_path = "skills/davinci/SKILL.md",
-        .probe_commands = false,
-    };
-    try testing.expectEqual(exit_error, runWith(testing.allocator, &.{ "codex", "--apply" }, base));
-    try testing.expect(std.mem.indexOf(u8, err.written(), "--force") != null);
-    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "codex", "--force", "--apply" }, base));
-    const after = try std.Io.Dir.cwd().readFileAlloc(testing.io, config_path, testing.allocator, .limited(4096));
-    defer testing.allocator.free(after);
-    try testing.expect(std.mem.indexOf(u8, after, "/opt/davinci") != null);
-    const backup = try std.fmt.allocPrint(testing.allocator, "{s}.bak", .{config_path});
+    for ([_][]const u8{
+        ".claude/skills/davinci/SKILL.md",
+        ".agents/skills/davinci/SKILL.md",
+        ".config/opencode/skills/davinci/SKILL.md",
+    }) |relative| {
+        const path = try std.fs.path.join(testing.allocator, &.{ env.home, relative });
+        defer testing.allocator.free(path);
+        const text = (try readOptional(testing.allocator, path)).?;
+        defer testing.allocator.free(text);
+        try testing.expectEqualStrings("---\nname: davinci\ndescription: test skill\n---\n", text);
+    }
+    // No backup for a file that did not exist before.
+    const backup = try std.fmt.allocPrint(testing.allocator, "{s}.bak", .{codex_path});
     defer testing.allocator.free(backup);
-    const backup_text = try std.Io.Dir.cwd().readFileAlloc(testing.io, backup, testing.allocator, .limited(4096));
-    defer testing.allocator.free(backup_text);
-    try testing.expect(std.mem.indexOf(u8, backup_text, "old") != null);
+    try testing.expect((try readOptional(testing.allocator, backup)) == null);
 }
 
-test "setup claude fallback writes a user-scope entry in a temp home" {
+test "setup re-run makes no change and keeps the first backup" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const home = try tmpDirPath(testing.allocator, &tmp);
-    defer testing.allocator.free(home);
-    var out: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer out.deinit();
-    var err: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer err.deinit();
-    const base: Options = .{
-        .io = testing.io,
-        .out = &out.writer,
-        .err = &err.writer,
-        .home = home,
-        .executable = "/opt/davinci",
-        .skill_path = "skills/davinci/SKILL.md",
-        .probe_commands = false,
-    };
-    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, base));
-    const path = try std.fs.path.join(testing.allocator, &.{ home, ".claude.json" });
-    defer testing.allocator.free(path);
-    const text = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, testing.allocator, .limited(4096));
-    defer testing.allocator.free(text);
-    try testing.expect(std.mem.indexOf(u8, text, "\"davinci\"") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "/opt/davinci") != null);
+    var env = try TestEnv.init(testing.allocator, &tmp);
+    defer env.deinit(testing.allocator);
+    try writeTestSkill(&env);
+    const apply = env.options("/opt/davinci");
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "codex", "--apply" }, apply));
+
+    const codex_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".codex", "config.toml" });
+    defer testing.allocator.free(codex_path);
+    const first = (try readOptional(testing.allocator, codex_path)).?;
+    defer testing.allocator.free(first);
+    env.out.deinit();
+    env.out = .init(testing.allocator);
+
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "codex", "--apply" }, apply));
+    const second = (try readOptional(testing.allocator, codex_path)).?;
+    defer testing.allocator.free(second);
+    try testing.expectEqualStrings(first, second);
+    try testing.expect(std.mem.indexOf(u8, env.out.written(), "unchanged") != null);
+    const backup = try std.fmt.allocPrint(testing.allocator, "{s}.bak", .{codex_path});
+    defer testing.allocator.free(backup);
+    try testing.expect((try readOptional(testing.allocator, backup)) == null);
+
+    // Claude and opencode are idempotent too.
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const claude_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".claude.json" });
+    defer testing.allocator.free(claude_path);
+    const claude_first = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(claude_first);
+    env.out.deinit();
+    env.out = .init(testing.allocator);
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const claude_second = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(claude_second);
+    try testing.expectEqualStrings(claude_first, claude_second);
+    try testing.expect(std.mem.indexOf(u8, env.out.written(), "unchanged") != null);
+}
+
+test "setup re-points a moved CLI and keeps the first backup" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var env = try TestEnv.init(testing.allocator, &tmp);
+    defer env.deinit(testing.allocator);
+    try writeTestSkill(&env);
+    const codex_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".codex", "config.toml" });
+    defer testing.allocator.free(codex_path);
+    try std.Io.Dir.cwd().createDirPath(testing.io, std.fs.path.dirname(codex_path).?);
+    const original = "# my settings\nmodel = \"x\"\n\n[mcp_servers.davinci]\ncommand = \"/old/app/Contents/Resources/bin/davinci\"\nargs = [\"mcp\"]\n\n[mcp_servers.other]\ncommand = \"other\"\n";
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = codex_path, .data = original });
+
+    const moved = env.options("/new/app/Contents/Resources/bin/davinci");
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "codex", "--apply" }, moved));
+    const updated = (try readOptional(testing.allocator, codex_path)).?;
+    defer testing.allocator.free(updated);
+    try testing.expect(std.mem.indexOf(u8, updated, "/new/app/Contents/Resources/bin/davinci") != null);
+    try testing.expect(std.mem.indexOf(u8, updated, "/old/app") == null);
+    try testing.expect(std.mem.indexOf(u8, updated, "env_vars = [\"DAVINCI_PANE\", \"DAVINCI_SOCKET\", \"TERM_PROGRAM\"]") != null);
+    // Everything outside the davinci section is byte for byte.
+    try testing.expect(std.mem.startsWith(u8, updated, "# my settings\nmodel = \"x\"\n\n"));
+    try testing.expect(std.mem.endsWith(u8, updated, "\n\n[mcp_servers.other]\ncommand = \"other\"\n"));
+
+    const backup = try std.fmt.allocPrint(testing.allocator, "{s}.bak", .{codex_path});
+    defer testing.allocator.free(backup);
+    const saved = (try readOptional(testing.allocator, backup)).?;
+    defer testing.allocator.free(saved);
+    try testing.expectEqualStrings(original, saved);
+
+    // Move again: the backup is still the person's first original.
+    const moved_again = env.options("/third/app/Contents/Resources/bin/davinci");
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "codex", "--apply" }, moved_again));
+    const saved_again = (try readOptional(testing.allocator, backup)).?;
+    defer testing.allocator.free(saved_again);
+    try testing.expectEqualStrings(original, saved_again);
+
+    // Claude and opencode re-point the same way.
+    const claude_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".claude.json" });
+    defer testing.allocator.free(claude_path);
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, moved));
+    const claude_first = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(claude_first);
+    try testing.expect(std.mem.indexOf(u8, claude_first, "/new/app/Contents/Resources/bin/davinci") != null);
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, moved_again));
+    const claude_after = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(claude_after);
+    try testing.expect(std.mem.indexOf(u8, claude_after, "/third/app/Contents/Resources/bin/davinci") != null);
+    try testing.expect(std.mem.indexOf(u8, claude_after, "/new/app") == null);
+}
+
+test "setup keeps foreign entries byte for byte in claude and opencode configs" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var env = try TestEnv.init(testing.allocator, &tmp);
+    defer env.deinit(testing.allocator);
+    try writeTestSkill(&env);
+
+    const claude_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".claude.json" });
+    defer testing.allocator.free(claude_path);
+    const claude_original =
+        "{\n" ++
+        "  \"theme\": \"dark\",\n" ++
+        "  \"mcpServers\": {\n" ++
+        "    \"other\": { \"command\": \"/usr/bin/other\", \"args\": [\"x\", \"y\"] },\n" ++
+        "    \"davinci\": {\"type\":\"stdio\",\"command\":\"/old/davinci\",\"args\":[\"mcp\"]},\n" ++
+        "    \"second\": {\"type\":\"stdio\",\"command\":\"/usr/bin/second\"}\n" ++
+        "  },\n" ++
+        "  \"big\": 1.50e3\n" ++
+        "}\n";
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = claude_path, .data = claude_original });
+
+    const apply = env.options("/opt/davinci");
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const claude_after = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(claude_after);
+    const expected_claude =
+        "{\n" ++
+        "  \"theme\": \"dark\",\n" ++
+        "  \"mcpServers\": {\n" ++
+        "    \"other\": { \"command\": \"/usr/bin/other\", \"args\": [\"x\", \"y\"] },\n" ++
+        "    \"davinci\": {\"type\":\"stdio\",\"command\":\"/opt/davinci\",\"args\":[\"mcp\"]},\n" ++
+        "    \"second\": {\"type\":\"stdio\",\"command\":\"/usr/bin/second\"}\n" ++
+        "  },\n" ++
+        "  \"big\": 1.50e3\n" ++
+        "}\n";
+    try testing.expectEqualStrings(expected_claude, claude_after);
+
+    // A config with no davinci entry keeps existing servers and inserts one.
+    const claude_no_entry = "{\"theme\":\"light\",\"mcpServers\":{\"other\":{\"command\":\"/x\"}}}";
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = claude_path, .data = claude_no_entry });
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const inserted = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(inserted);
+    try testing.expect(std.mem.startsWith(u8, inserted, "{\"theme\":\"light\",\"mcpServers\":{\"other\":{\"command\":\"/x\"}, \"davinci\": "));
+    try testing.expect(std.mem.endsWith(u8, inserted, "}}"));
+
+    // A config without the container keeps all top-level keys.
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = claude_path, .data = "{\"theme\":\"light\"}" });
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const no_container = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(no_container);
+    try testing.expect(std.mem.startsWith(u8, no_container, "{\"theme\":\"light\", \"mcpServers\": {\"davinci\": "));
+
+    const opencode_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".config", "opencode", "opencode.json" });
+    defer testing.allocator.free(opencode_path);
+    try std.Io.Dir.cwd().createDirPath(testing.io, std.fs.path.dirname(opencode_path).?);
+    const opencode_valid =
+        "{\"mcp\":{\"other\":{\"type\":\"local\",\"command\":[\"x\"]}},\"keybindings\":{\"a\":\"b\"}}";
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = opencode_path, .data = opencode_valid });
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "opencode", "--apply" }, apply));
+    const opencode_after = (try readOptional(testing.allocator, opencode_path)).?;
+    defer testing.allocator.free(opencode_after);
+    try testing.expect(std.mem.startsWith(u8, opencode_after, "{\"mcp\":{\"other\":{\"type\":\"local\",\"command\":[\"x\"]}, \"davinci\": "));
+    try testing.expect(std.mem.endsWith(u8, opencode_after, "},\"keybindings\":{\"a\":\"b\"}}"));
+}
+
+test "setup dry run changes nothing and leaves the skill alone" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var env = try TestEnv.init(testing.allocator, &tmp);
+    defer env.deinit(testing.allocator);
+    try writeTestSkill(&env);
+    const options = env.options("/opt/davinci");
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{"codex"}, options));
+    const codex_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".codex", "config.toml" });
+    defer testing.allocator.free(codex_path);
+    try testing.expect((try readOptional(testing.allocator, codex_path)) == null);
+    try testing.expect(std.mem.indexOf(u8, env.out.written(), "write ") != null);
+}
+
+test "setup replaces a changed skill and keeps the old one in a backup" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var env = try TestEnv.init(testing.allocator, &tmp);
+    defer env.deinit(testing.allocator);
+    try writeTestSkill(&env);
+    const apply = env.options("/opt/davinci");
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const skill_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".claude", "skills", "davinci", "SKILL.md" });
+    defer testing.allocator.free(skill_path);
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = env.skill, .data = "---\nname: davinci\ndescription: new\n---\n" });
+    try testing.expectEqual(exit_ok, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const updated = (try readOptional(testing.allocator, skill_path)).?;
+    defer testing.allocator.free(updated);
+    try testing.expect(std.mem.indexOf(u8, updated, "description: new") != null);
+    const backup_path = try std.fmt.allocPrint(testing.allocator, "{s}.bak", .{skill_path});
+    defer testing.allocator.free(backup_path);
+    const backup = (try readOptional(testing.allocator, backup_path)).?;
+    defer testing.allocator.free(backup);
+    try testing.expect(std.mem.indexOf(u8, backup, "description: test skill") != null);
+}
+
+test "setup rejects a config that is not a JSON object and touches nothing" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var env = try TestEnv.init(testing.allocator, &tmp);
+    defer env.deinit(testing.allocator);
+    try writeTestSkill(&env);
+    const claude_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".claude.json" });
+    defer testing.allocator.free(claude_path);
+    try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = claude_path, .data = "not json" });
+    const apply = env.options("/opt/davinci");
+    try testing.expectEqual(exit_error, runWith(testing.allocator, &.{ "claude", "--apply" }, apply));
+    const after = (try readOptional(testing.allocator, claude_path)).?;
+    defer testing.allocator.free(after);
+    try testing.expectEqualStrings("not json", after);
+    const skill_path = try std.fs.path.join(testing.allocator, &.{ env.home, ".claude", "skills", "davinci", "SKILL.md" });
+    defer testing.allocator.free(skill_path);
+    try testing.expect((try readOptional(testing.allocator, skill_path)) == null);
 }

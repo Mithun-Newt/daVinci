@@ -182,6 +182,12 @@ if [ -n "$cli" ]; then
   fi
 fi
 
+# The CLI copies this skill into each harness during setup; it travels inside
+# the app bundle so `davinci setup` works wherever the app was moved.
+skills_dir="$bundle/Contents/Resources/skills/davinci"
+mkdir -p "$skills_dir"
+cp "$root/skills/davinci/SKILL.md" "$skills_dir/SKILL.md"
+
 # The daemon uses these login-shell wrappers as ZDOTDIR for bundled zsh panes.
 # Keep the support files beside them so the user's ZDOTDIR is restored after
 # startup and history remains in the user's home directory.

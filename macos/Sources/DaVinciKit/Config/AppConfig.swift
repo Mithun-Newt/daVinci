@@ -129,6 +129,7 @@ public struct AppConfig: Equatable, Sendable {
     public var notifications: NotificationPreferences
     public var shortcuts: ShortcutRegistry
     public var agentEndpoint: Bool
+    public var agentAutoSetup: Bool
     public var agentCommands: [String: String]
 
     /// The old boolean spelling of `terminal.cursor.blink`: true is Normal
@@ -181,6 +182,7 @@ public struct AppConfig: Equatable, Sendable {
         notifications: .default,
         shortcuts: .defaults,
         agentEndpoint: true,
+        agentAutoSetup: true,
         agentCommands: [
             "claude": "claude {task}",
             "codex": "codex {task}",
@@ -222,6 +224,7 @@ public struct AppConfig: Equatable, Sendable {
         notifications: NotificationPreferences = .default,
         shortcuts: ShortcutRegistry = .defaults,
         agentEndpoint: Bool = true,
+        agentAutoSetup: Bool = true,
         agentCommands: [String: String] = [
             "claude": "claude {task}",
             "codex": "codex {task}",
@@ -261,6 +264,7 @@ public struct AppConfig: Equatable, Sendable {
         self.notifications = notifications
         self.shortcuts = shortcuts
         self.agentEndpoint = agentEndpoint
+        self.agentAutoSetup = agentAutoSetup
         self.agentCommands = agentCommands
     }
 }

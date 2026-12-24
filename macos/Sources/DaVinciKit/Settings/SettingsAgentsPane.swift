@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Agents: the MCP server status and a Set Up button for each installed
@@ -31,6 +32,12 @@ struct AgentsPane: View {
             }
 
             SettingsSection("Harnesses") {
+                SettingsToggle(
+                    model: model,
+                    flag: .agentsAutoSetup,
+                    title: "Set up agents automatically",
+                    detail: "Installs the MCP server and skill for every agent found on this Mac."
+                )
                 ForEach(status.status.harnesses) { harness in
                     SettingsControlRow(title: harness.title, detail: harness.detail) {
                         if harness.installed {
@@ -46,7 +53,7 @@ struct AgentsPane: View {
                 }
             } footer: {
                 SettingsFooterNote(
-                    "Set Up opens a new pane and runs davinci setup for that harness there, so you can watch each change."
+                    "Automatic setup runs when daVinci starts and when an agent appears. Set Up opens a new pane and runs davinci setup for that harness there, so you can watch each change."
                 )
             }
 

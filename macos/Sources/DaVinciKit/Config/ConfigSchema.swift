@@ -137,6 +137,7 @@ public enum ConfigSchema {
         "notificationBadge": "notifications.badge",
         "notificationSounds": "notifications.sound",
         "notificationVolume": "notifications.volume",
+        "agentsAutoSetup": "agents.autoSetup",
     ]
 
     public static let entries: [ConfigSchemaEntry] = makeEntries()
@@ -684,6 +685,15 @@ public enum ConfigSchema {
                 personOnly: true
             ) { $0.agentEndpoint } apply: { config, value in
                 config.agentEndpoint = value
+            }
+        )
+        rows.append(
+            boolEntry(
+                "agents.autoSetup",
+                defaults.agentAutoSetup,
+                "Set up installed agents automatically when daVinci starts."
+            ) { $0.agentAutoSetup } apply: { config, value in
+                config.agentAutoSetup = value
             }
         )
 

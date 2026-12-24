@@ -8,6 +8,18 @@
 
 [[ -o interactive ]] || return 0
 
+# The pane exports DAVINCI_CLI and puts its directory on PATH. A user's
+# .zprofile may rebuild PATH and drop it, so add the directory once more after
+# their startup files; the skill also calls "${DAVINCI_CLI:-davinci}".
+if [[ -n ${DAVINCI_CLI-} && -x $DAVINCI_CLI ]]; then
+  _davinci_cli_dir=${DAVINCI_CLI:h}
+  case ":$PATH:" in
+    *":$_davinci_cli_dir:"*) ;;
+    *) PATH="$_davinci_cli_dir:$PATH"; export PATH ;;
+  esac
+  unset _davinci_cli_dir
+fi
+
 _DAVINCI_SHELL_INTEGRATION=zsh
 export _DAVINCI_SHELL_INTEGRATION
 

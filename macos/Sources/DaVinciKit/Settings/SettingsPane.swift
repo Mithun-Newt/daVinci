@@ -143,7 +143,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
             .notificationPosition, .notificationSystem, .notificationBadge,
             .notificationSounds, .notificationVolume,
         ]
-        case .agents: []
+        case .agents: [.agentsAutoSetup]
         case .shortcuts: []
         case .developer: [.developerMode]
         }
@@ -232,6 +232,7 @@ enum SettingsControl: String, CaseIterable, Sendable {
     case notificationBadge
     case notificationSounds
     case notificationVolume
+    case agentsAutoSetup
 
     var keywords: [String] {
         switch self {
@@ -265,6 +266,7 @@ enum SettingsControl: String, CaseIterable, Sendable {
         case .notificationBadge: ["badge", "dock", "icon", "count"]
         case .notificationSounds: ["sound", "audio", "alert", "play"]
         case .notificationVolume: ["volume", "sound", "loud", "quiet"]
+        case .agentsAutoSetup: ["agent", "agents", "setup", "automatic", "auto", "mcp", "skill", "harness"]
         }
     }
 }

@@ -8,6 +8,7 @@ enum SetupChecks {
         snapshotChecks(check)
         configReaderChecks(check)
         endpointChecks(check)
+        autoSetupChecks(check)
         handlerChecks(check)
     }
 
@@ -18,7 +19,8 @@ enum SetupChecks {
         let home = base.appendingPathComponent("home", isDirectory: true)
         let bin = base.appendingPathComponent("bin", isDirectory: true)
         let codexDirectory = home.appendingPathComponent(".codex", isDirectory: true)
-        let skillDirectory = codexDirectory.appendingPathComponent("skills/davinci", isDirectory: true)
+        let skillDirectory = home.appendingPathComponent(".agents/skills/davinci", isDirectory: true)
+        try? FileManager.default.createDirectory(at: codexDirectory, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: skillDirectory, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         try? "[mcp_servers.davinci]\ncommand = \"/opt/davinci\"\nargs = [\"mcp\"]\n".write(
@@ -140,6 +142,166 @@ enum SetupChecks {
         )
     }
 
+    private static func autoSetupChecks(_ check: (String, Bool) -> Void) {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("davinci-auto-setup-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let home = base.appendingPathComponent("home", isDirectory: true)
+        let bin = base.appendingPathComponent("bin", isDirectory: true)
+        let skill = base.appendingPathComponent("SKILL.md")
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let skillText = "---\nname: davinci\ndescription: test\n---\n"
+        try? skillText.write(to: skill, atomically: true, encoding: .utf8)
+        for program in ["claude", "codex"] {
+            let url = bin.appendingPathComponent(program)
+            FileManager.default.createFile(atPath: url.path, contents: Data("#!/bin/sh\n".utf8))
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        let environment = [
+            "PATH": bin.path,
+            "DAVINCI_APP_SOCKET": base.appendingPathComponent("missing.sock").path,
+        ]
+        let commands = [
+            "claude": "claude {task}",
+            "codex": "codex {task}",
+            "opencode": "opencode --prompt {task}",
+        ]
+        let cli = "/Applications/daVinci.app/Contents/Resources/bin/davinci"
+
+        let first = AgentAutoSetup.makePlan(
+            cliPath: cli,
+            skillURL: skill,
+            home: home,
+            environment: environment,
+            commands: commands
+        )
+        check(
+            "setup: a first install plans every installed harness in the setup table",
+            first?.harnesses == ["claude", "codex"] && first?.cliPath == cli
+        )
+
+        // Write a matching Claude entry, Codex entry and skill; a re-run needs nothing.
+        let claudeDir = home.appendingPathComponent(".claude/skills/davinci", isDirectory: true)
+        let agentsDir = home.appendingPathComponent(".agents/skills/davinci", isDirectory: true)
+        try? FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: agentsDir, withIntermediateDirectories: true)
+        try? skillText.write(to: claudeDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        try? skillText.write(to: agentsDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        try? """
+        {"theme":"dark","mcpServers":{"other":{"command":"/usr/bin/other"},"davinci":{"type":"stdio","command":"\(cli)","args":["mcp"]}}}
+        """.write(to: home.appendingPathComponent(".claude.json"), atomically: true, encoding: .utf8)
+        let codexDir = home.appendingPathComponent(".codex", isDirectory: true)
+        try? FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        let codexConfig = codexDir.appendingPathComponent("config.toml")
+        try? """
+        # keep
+        model = "x"
+
+        [mcp_servers.davinci]
+        command = "\(cli)"
+        args = ["mcp"]
+        env_vars = ["DAVINCI_PANE", "DAVINCI_SOCKET", "TERM_PROGRAM"]
+
+        [mcp_servers.other]
+        command = "other"
+        """.write(to: codexConfig, atomically: true, encoding: .utf8)
+        let configured = AgentAutoSetup.makePlan(
+            cliPath: cli,
+            skillURL: skill,
+            home: home,
+            environment: environment,
+            commands: commands
+        )
+        check(
+            "setup: a configured install needs no setup (re-run makes no change)",
+            configured?.harnesses == []
+        )
+
+        // Codex without env_vars and a moved CLI both need setup again.
+        try? """
+        [mcp_servers.davinci]
+        command = "\(cli)"
+        args = ["mcp"]
+        """.write(to: codexConfig, atomically: true, encoding: .utf8)
+        let missingEnv = AgentAutoSetup.makePlan(
+            cliPath: cli,
+            skillURL: skill,
+            home: home,
+            environment: environment,
+            commands: commands
+        )
+        check(
+            "setup: a Codex entry without env_vars needs setup",
+            missingEnv?.harnesses == ["codex"]
+        )
+        try? """
+        {"mcpServers":{"davinci":{"type":"stdio","command":"/old/app/Contents/Resources/bin/davinci","args":["mcp"]}}}
+        """.write(to: home.appendingPathComponent(".claude.json"), atomically: true, encoding: .utf8)
+        let moved = AgentAutoSetup.makePlan(
+            cliPath: cli,
+            skillURL: skill,
+            home: home,
+            environment: environment,
+            commands: commands
+        )
+        check(
+            "setup: a moved CLI needs setup again",
+            moved?.harnesses == ["claude", "codex"]
+        )
+
+        // Isolated profiles never touch the person's agent configs.
+        var isolatedEnvironment = environment
+        isolatedEnvironment["DAVINCI_STATE_DIR"] = base.appendingPathComponent("batch/state").path
+        check(
+            "setup: a custom state profile never runs automatic setup",
+            AgentAutoSetup.makePlan(
+                cliPath: cli,
+                skillURL: skill,
+                home: home,
+                environment: isolatedEnvironment,
+                commands: commands
+            ) == nil
+        )
+        isolatedEnvironment["DAVINCI_STATE_DIR"] = home
+            .appendingPathComponent("Library/Application Support/daVinci Dev").path
+        check(
+            "setup: the standard dev profile allows automatic setup",
+            AgentAutoSetup.makePlan(
+                cliPath: cli,
+                skillURL: skill,
+                home: home,
+                environment: isolatedEnvironment,
+                commands: commands
+            ) != nil
+        )
+
+        // The runner is called once per harness that needs setup, with the new CLI path.
+        let calls = AutoSetupCalls()
+        let auto = AgentAutoSetup(
+            cliPath: cli,
+            skillURL: skill,
+            home: home,
+            environment: environment,
+            commands: commands,
+            runner: { cli, harness, _, _ in calls.record(cli: cli, harness: harness) }
+        )
+        var finished = false
+        Task { @MainActor in
+            await auto.performCheck()
+            finished = true
+        }
+        let deadline = Date().addingTimeInterval(3)
+        while !finished, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        check(
+            "setup: automatic setup runs the bundled CLI for each harness that needs it",
+            finished && calls.values.map(\.harness) == ["claude", "codex"]
+                && calls.values.allSatisfy { $0.cli == cli }
+        )
+    }
+
     private static func handlerChecks(_ check: (String, Bool) -> Void) {
         var result: JSONValue?
         var failure: String?
@@ -167,5 +329,23 @@ enum SetupChecks {
                 && !harnesses.isEmpty
                 && harnesses.allSatisfy { $0["name"]?.stringValue != nil }
         )
+    }
+}
+
+
+private final class AutoSetupCalls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [(cli: String, harness: String)] = []
+
+    func record(cli: String, harness: String) {
+        lock.lock()
+        items.append((cli, harness))
+        lock.unlock()
+    }
+
+    var values: [(cli: String, harness: String)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return items
     }
 }

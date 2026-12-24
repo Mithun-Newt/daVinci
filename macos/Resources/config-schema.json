@@ -294,6 +294,14 @@
       "type" : "bool"
     },
     {
+      "default" : true,
+      "description" : "Set up installed agents automatically when daVinci starts.",
+      "key" : "agents.autoSetup",
+      "live" : true,
+      "personOnly" : false,
+      "type" : "bool"
+    },
+    {
       "default" : "bottom-right",
       "description" : "Where an in-app toast sits.",
       "key" : "notifications.position",

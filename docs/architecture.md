@@ -94,10 +94,10 @@ allowlisted vector into the shell.
 
 | Source | Variables |
 |---|---|
-| daVinci sets | `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=daVinci`, `DAVINCI_PANE`, `DAVINCI_SOCKET` |
-| daVinci sets for a bundled zsh pane | `ZDOTDIR` points to `Contents/Resources/shell/zsh`; its wrappers source the user's startup files and restore the user's `ZDOTDIR` |
+| daVinci sets | `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=daVinci`, `DAVINCI_PANE`, `DAVINCI_SOCKET`, and `DAVINCI_CLI` as the absolute path of the CLI inside the running bundle (`Contents/Resources/bin/davinci`) or beside a worktree daemon |
+| daVinci sets for a bundled zsh pane | `ZDOTDIR` points to `Contents/Resources/shell/zsh`; its wrappers source the user's startup files and restore the user's `ZDOTDIR`; after those files it puts `DAVINCI_CLI`'s directory first on `PATH` again, so a profile that rebuilds `PATH` keeps `davinci` on it |
 | the account record (`getpwuid`), never the environment | `HOME`, `USER`, `LOGNAME`, `SHELL` |
-| a fixed value | `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, launchd's default user path. The login shell's own startup (`/etc/zprofile` runs `path_helper`, then the user's rc files) builds the rest, as it does for every login shell on macOS |
+| a fixed value | `PATH` starts with the bundled CLI's directory followed by launchd's default `/usr/bin:/bin:/usr/sbin:/sbin`. The login shell's own startup (`/etc/zprofile` runs `path_helper`, then the user's rc files) builds the rest, as it does for every login shell on macOS; the zsh integration re-adds the CLI directory afterwards and the skill calls `"${DAVINCI_CLI:-davinci}"` when another shell rebuilds `PATH` |
 | the daemon's environment, only when present and well-formed | `LANG`, `LC_ALL`, every `LC_*`, `TZ`; `TMPDIR` and `SSH_AUTH_SOCK` only when absolute |
 | fallback when none of `LANG`, `LC_ALL`, `LC_CTYPE` arrived | `LANG=en_US.UTF-8`, because a UTF-8 locale is required for correct character width and input |
 

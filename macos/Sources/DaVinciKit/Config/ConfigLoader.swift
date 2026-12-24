@@ -180,6 +180,8 @@ public enum ConfigLoader {
 
     # agent.endpoint: let agents drive daVinci over the local app endpoint (default true).
     # agent.endpoint = true
+    # agents.autoSetup: set up installed agents automatically (default true).
+    # agents.autoSetup = true
 
     # agents.<name>.command: command line for an agent; {task} is shell-quoted.
     # agents.claude.command = "claude {task}"
