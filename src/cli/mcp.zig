@@ -347,8 +347,10 @@ fn toolCallResult(allocator: std.mem.Allocator, outcome: mcp_tools.ToolResult) !
 
     var code: []const u8 = "error";
     var text: []const u8 = "the call failed";
-    if (std.json.parseFromSlice(std.json.Value, allocator, outcome.json, .{ .parse_numbers = false })) |parsed| {
-        defer parsed.deinit();
+    // code and text point into the parsed tree, so it lives until the message is built.
+    const parsed_or_null = std.json.parseFromSlice(std.json.Value, allocator, outcome.json, .{ .parse_numbers = false }) catch null;
+    defer if (parsed_or_null) |parsed| parsed.deinit();
+    if (parsed_or_null) |parsed| {
         if (parsed.value == .object) {
             if (parsed.value.object.get("error")) |error_value| {
                 if (error_value == .object) {
@@ -361,7 +363,7 @@ fn toolCallResult(allocator: std.mem.Allocator, outcome: mcp_tools.ToolResult) !
                 }
             }
         }
-    } else |_| {}
+    }
 
     const message = try std.fmt.allocPrint(allocator, "error: {s}: {s}", .{ code, text });
     defer allocator.free(message);
@@ -466,6 +468,14 @@ test "unknown method is a json-rpc error and tools/call failure is a result" {
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"code\":-32601") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"isError\":true") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"code\":-32700") != null);
+}
+
+test "a tool error's text names its code and message" {
+    const json = try testing.allocator.dupe(u8, "{\"error\":{\"code\":\"invalid_params\",\"message\":\"needs a pane\"}}");
+    defer testing.allocator.free(json);
+    const result = try toolCallResult(testing.allocator, .{ .json = json, .is_error = true });
+    defer testing.allocator.free(result);
+    try testing.expect(std.mem.indexOf(u8, result, "\"text\":\"error: invalid_params: needs a pane\"") != null);
 }
 
 test "scripted stdio session calls every tool against fake app and daemon" {
