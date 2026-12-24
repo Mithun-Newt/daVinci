@@ -613,7 +613,7 @@ Two rules hold in every phase:
 ## P30 — Browser
 
 - [ ] **P30.1 daVinci can be where links open.** #830. A setting sends every link to a browser pane.
-- [ ] **P30.2 History and bookmarks.** #831. Local, per profile, searchable from ⌘K; private panes record nothing.
+- [x] **P30.2 History and bookmarks.** #831. Local, per profile, searchable from ⌘K; private panes record nothing.
 - [ ] **P30.3 Profiles.** #832. Separate website data stores, chosen per pane.
 - [ ] **P30.4 Agent page control.** #833. Read, click, type, navigate and capture, under consent.
 - [ ] **P30.5 Keyboard link hints.** #834. Maintainer. One key labels every link; typing a label activates it.

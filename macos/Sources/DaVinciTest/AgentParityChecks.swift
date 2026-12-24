@@ -180,7 +180,7 @@ enum AgentParityChecks {
         let expectedTools: Set<String> = [
             "davinci_state", "davinci_actions", "davinci_do", "davinci_settings",
             "davinci_pane", "davinci_send", "davinci_read", "davinci_wait",
-            "davinci_open", "davinci_agent_spawn", "davinci_agent_message",
+            "davinci_open", "davinci_browser", "davinci_agent_spawn", "davinci_agent_message",
             "davinci_agents", "davinci_worktree", "davinci_find", "davinci_image",
             "davinci_tab", "davinci_window", "davinci_machine",
         ]
@@ -233,6 +233,24 @@ enum AgentParityChecks {
                 guard let key = map[control.rawValue] else { return false }
                 return keyEnum.contains(key)
             }
+        )
+        let browserOps = enumValues(tool: "davinci_browser", property: "op", tools: tools)
+        check(
+            "agent parity: davinci_browser exposes history and bookmark operations",
+            Set([
+                "history_list", "history_search", "history_record", "history_remove", "history_clear",
+                "bookmark_list", "bookmark_search", "bookmark_add", "bookmark_update", "bookmark_remove",
+            ]).isSubset(of: browserOps)
+        )
+        let browserMethods = [
+            "browser.history.list", "browser.history.search", "browser.history.record",
+            "browser.history.remove", "browser.history.clear",
+            "browser.bookmarks.list", "browser.bookmarks.search", "browser.bookmarks.add",
+            "browser.bookmarks.update", "browser.bookmarks.remove",
+        ]
+        check(
+            "agent parity: browser history and bookmark endpoint methods are registered",
+            browserMethods.allSatisfy { AgentRouter.shared.handles($0) }
         )
         check(
             "agent parity: the find and image MCP tools are present for the extras",

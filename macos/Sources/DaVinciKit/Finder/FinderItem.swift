@@ -21,6 +21,8 @@ public struct FinderItemID: Hashable, Sendable, Comparable {
     public static func window(_ id: UUID) -> FinderItemID { .init("window:\(id.uuidString)") }
     public static func directory(_ path: String) -> FinderItemID { .init("directory:\(path)") }
     public static func command(_ name: String) -> FinderItemID { .init("command:\(name)") }
+    public static func bookmark(_ id: UUID) -> FinderItemID { .init("bookmark:\(id.uuidString)") }
+    public static func browserHistory(_ id: UUID) -> FinderItemID { .init("browser-history:\(id.uuidString)") }
     public static func machine(_ host: MachineHost) -> FinderItemID { .init("machine:\(host.rawValue)") }
     public static let connectMachine = FinderItemID("machine:connect")
 }
@@ -32,6 +34,8 @@ public enum FinderItemKind: String, CaseIterable, Sendable {
     case tab
     case hiddenWindow
     case recentDirectory
+    case bookmark
+    case browserHistory
     case command
     case machine
 
@@ -42,6 +46,8 @@ public enum FinderItemKind: String, CaseIterable, Sendable {
         case .tab: "Tab"
         case .hiddenWindow: "Window"
         case .recentDirectory: "Directory"
+        case .bookmark: "Bookmark"
+        case .browserHistory: "History"
         case .command: "Command"
         case .machine: "Machine"
         }
@@ -117,6 +123,7 @@ public enum FinderAction: Equatable, Sendable {
     case selectTab(UUID)
     case showHiddenWindow(UUID)
     case openDirectory(String)
+    case openURL(URL)
     case runCommand(String)
     /// Open a window on an existing machine.
     case focusMachine(MachineID)
@@ -225,6 +232,44 @@ extension FinderItem {
                 : "\(machine.state.label)\(hiddenWindows > 0 ? " · \(hiddenWindows) hidden" : "")",
             keywords: ["ssh", "remote", "host", "machine"],
             action: .focusMachine(machine.id)
+        )
+    }
+
+    public static func bookmark(
+        id: UUID,
+        url: URL,
+        title: String,
+        folder: String? = nil,
+        tags: [String] = []
+    ) -> FinderItem {
+        var keywords: [String] = []
+        if let host = url.host, !host.isEmpty { keywords.append(host) }
+        if let folder, !folder.isEmpty { keywords.append(folder) }
+        keywords.append(contentsOf: tags)
+        return FinderItem(
+            id: .bookmark(id),
+            kind: .bookmark,
+            title: title.isEmpty ? (url.host ?? url.absoluteString) : title,
+            detail: url.absoluteString,
+            keywords: keywords,
+            action: .openURL(url)
+        )
+    }
+
+    public static func browserHistory(
+        id: UUID,
+        url: URL,
+        title: String
+    ) -> FinderItem {
+        var keywords: [String] = []
+        if let host = url.host, !host.isEmpty { keywords.append(host) }
+        return FinderItem(
+            id: .browserHistory(id),
+            kind: .browserHistory,
+            title: title.isEmpty ? (url.host ?? url.absoluteString) : title,
+            detail: url.absoluteString,
+            keywords: keywords,
+            action: .openURL(url)
         )
     }
 }

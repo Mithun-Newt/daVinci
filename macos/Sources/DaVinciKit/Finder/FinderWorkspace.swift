@@ -31,6 +31,8 @@ public struct FinderWorkspaceSnapshot: Sendable {
         workspace: TabWorkspace = TabWorkspace(),
         hiddenWindows: [FinderItem] = [],
         recentDirectories: RecentDirectories = RecentDirectories(),
+        bookmarks: [FinderItem] = [],
+        browserHistory: [FinderItem] = [],
         machines: [FinderItem] = [],
         query: String = "",
         commands: [FinderItem] = FinderCommandCatalog.items
@@ -44,6 +46,8 @@ public struct FinderWorkspaceSnapshot: Sendable {
             + workspace.finderTabItems()
             + hiddenWindows
             + recentDirectories.finderItems()
+            + bookmarks
+            + browserHistory
             + machineRows
             + commands
     }

@@ -35,6 +35,8 @@ public final class BrowserPaneController {
 
     public let downloads: BrowserDownloadsModel
     public let downloadHandler: BrowserDownloadHandler
+    public let profile: BrowserRecordProfile
+    public let historyStore: BrowserHistoryStore?
 
     /// Whether the workspace is showing this pane. Retries run only while it is
     /// visible; hiding cancels the timer and showing resumes immediately.
@@ -79,7 +81,9 @@ public final class BrowserPaneController {
             NSWorkspace.shared.activateFileViewerSelecting(urls)
             return true
         },
-        downloads: BrowserDownloadsModel = BrowserDownloadsModel()
+        downloads: BrowserDownloadsModel = BrowserDownloadsModel(),
+        profile: BrowserRecordProfile = .privatePane,
+        historyStore: BrowserHistoryStore? = nil
     ) {
         self.page = page
         self.view = view
@@ -89,6 +93,8 @@ public final class BrowserPaneController {
         self.revealInFinder = revealInFinder
         self.downloads = downloads
         self.downloadHandler = BrowserDownloadHandler(model: downloads)
+        self.profile = profile
+        self.historyStore = (profile.isPrivate || historyStore?.profile.isPrivate == true) ? nil : historyStore
 
         page.view.frame = view.contentContainer.bounds
         page.view.autoresizingMask = [.width, .height]
@@ -332,6 +338,9 @@ public final class BrowserPaneController {
     }
 
     private func handleNavigationSuccess() {
+        if !profile.isPrivate, let url = page.currentURL ?? lastURL {
+            historyStore?.record(url: url, title: page.title ?? "")
+        }
         guard retryURL != nil else { return }
         clearRetry()
         refresh()

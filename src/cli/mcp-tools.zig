@@ -258,6 +258,7 @@ fn dispatch(state: *Call, tool: []const u8) ![]u8 {
     if (std.mem.eql(u8, tool, "davinci_read")) return toolRead(state);
     if (std.mem.eql(u8, tool, "davinci_wait")) return toolWait(state);
     if (std.mem.eql(u8, tool, "davinci_open")) return toolOpen(state);
+    if (std.mem.eql(u8, tool, "davinci_browser")) return toolBrowser(state);
     if (std.mem.eql(u8, tool, "davinci_agent_spawn")) return toolAgentSpawn(state);
     if (std.mem.eql(u8, tool, "davinci_agent_message")) return toolAgentMessage(state);
     if (std.mem.eql(u8, tool, "davinci_agents")) return toolAgents(state);
@@ -1132,6 +1133,79 @@ fn toolOpen(state: *Call) ![]u8 {
     return json;
 }
 
+fn toolBrowser(state: *Call) ![]u8 {
+    const op = state.stringArg("op") orelse return state.fail("invalid_params", "davinci_browser needs op");
+    const method: []const u8 = if (std.mem.eql(u8, op, "history_list"))
+        "browser.history.list"
+    else if (std.mem.eql(u8, op, "history_search"))
+        "browser.history.search"
+    else if (std.mem.eql(u8, op, "history_record"))
+        "browser.history.record"
+    else if (std.mem.eql(u8, op, "history_remove"))
+        "browser.history.remove"
+    else if (std.mem.eql(u8, op, "history_clear"))
+        "browser.history.clear"
+    else if (std.mem.eql(u8, op, "bookmark_list"))
+        "browser.bookmarks.list"
+    else if (std.mem.eql(u8, op, "bookmark_search"))
+        "browser.bookmarks.search"
+    else if (std.mem.eql(u8, op, "bookmark_add"))
+        "browser.bookmarks.add"
+    else if (std.mem.eql(u8, op, "bookmark_update"))
+        "browser.bookmarks.update"
+    else if (std.mem.eql(u8, op, "bookmark_remove"))
+        "browser.bookmarks.remove"
+    else
+        return state.fail(
+            "invalid_params",
+            "op must be history_list, history_search, history_record, history_remove, history_clear, bookmark_list, bookmark_search, bookmark_add, bookmark_update or bookmark_remove",
+        );
+
+    if (std.mem.eql(u8, op, "history_record") or std.mem.eql(u8, op, "history_remove") or std.mem.eql(u8, op, "bookmark_add")) {
+        if (state.stringArg("url") == null) return state.fail("invalid_params", "davinci_browser needs url");
+    }
+    if (std.mem.eql(u8, op, "bookmark_update") and state.stringArg("id") == null) {
+        return state.fail("invalid_params", "davinci_browser bookmark_update needs id");
+    }
+    if (std.mem.eql(u8, op, "bookmark_remove") and state.stringArg("id") == null and state.stringArg("url") == null) {
+        return state.fail("invalid_params", "davinci_browser bookmark_remove needs id or url");
+    }
+
+    var map: std.json.ObjectMap = .empty;
+    defer map.deinit(state.env.allocator);
+    const string_keys = [_][]const u8{ "profile", "url", "title", "query", "id" };
+    for (string_keys) |key| {
+        if (state.stringArg(key)) |value| {
+            try map.put(state.env.allocator, key, .{ .string = value });
+        }
+    }
+    if (state.valueArg("folder")) |folder_value| {
+        switch (folder_value) {
+            .null, .string => try map.put(state.env.allocator, "folder", folder_value),
+            else => return state.fail("invalid_params", "folder must be a string or null"),
+        }
+    }
+    if (state.boolArg("private")) |value| {
+        try map.put(state.env.allocator, "private", .{ .bool = value });
+    }
+    if (state.intArg("limit")) |value| {
+        try map.put(state.env.allocator, "limit", .{ .integer = value });
+    }
+    if (state.stringArg("tag")) |value| {
+        try map.put(state.env.allocator, "tag", .{ .string = value });
+    }
+    if (state.valueArg("tags")) |tags_value| {
+        if (tags_value != .array) return state.fail("invalid_params", "tags must be an array of strings");
+        for (tags_value.array.items) |item| {
+            if (item != .string) return state.fail("invalid_params", "tags must be an array of strings");
+        }
+        try map.put(state.env.allocator, "tags", tags_value);
+    }
+    const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+    defer state.env.allocator.free(params);
+    return state.appCall(method, params);
+}
+
 fn toolAgentSpawn(state: *Call) ![]u8 {
     const agent = state.stringArg("agent") orelse return state.fail("invalid_params", "davinci_agent_spawn needs an agent");
     const direction: ?[]const u8 = state.stringArg("direction");
@@ -1755,6 +1829,18 @@ const window_op_values = [_][]const u8{ "new", "close", "rename", "select", "lis
 const machine_op_values = [_][]const u8{ "list", "add", "remove", "connect", "disconnect", "open" };
 const machine_kind_values = [_][]const u8{ "window", "tab", "pane" };
 const worktree_op_values = [_][]const u8{ "add", "list", "remove" };
+const browser_op_values = [_][]const u8{
+    "history_list",
+    "history_search",
+    "history_record",
+    "history_remove",
+    "history_clear",
+    "bookmark_list",
+    "bookmark_search",
+    "bookmark_add",
+    "bookmark_update",
+    "bookmark_remove",
+};
 
 fn anyValue(a: std.mem.Allocator, description: []const u8) !std.json.Value {
     var object: std.json.ObjectMap = .empty;
@@ -1899,6 +1985,29 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
         try list.append(a, .{
             .name = "davinci_open",
             .description = "daVinci: open a browser pane on a URL",
+            .schema = try props.finish(),
+        });
+    }
+    {
+        var props = Props.init(a);
+        try props.add("op", try enumValue(a, "Operation", &browser_op_values), true);
+        try props.add("profile", try typeValue(a, "string", "Profile ID: default, private, or UUID"), false);
+        try props.add("private", try typeValue(a, "boolean", "Use the private non-recording profile"), false);
+        try props.add("url", try typeValue(a, "string", "HTTP or HTTPS URL"), false);
+        try props.add("title", try typeValue(a, "string", "Page or bookmark title"), false);
+        try props.add("query", try typeValue(a, "string", "Search query"), false);
+        try props.add("folder", try typeValue(a, "string", "Bookmark folder"), false);
+        try props.add("tag", try typeValue(a, "string", "Bookmark tag filter"), false);
+        var tags_schema: std.json.ObjectMap = .empty;
+        try tags_schema.put(a, "type", .{ .string = "array" });
+        try tags_schema.put(a, "description", .{ .string = "Bookmark tags" });
+        try tags_schema.put(a, "items", try typeValue(a, "string", "Tag name"));
+        try props.add("tags", .{ .object = tags_schema }, false);
+        try props.add("id", try typeValue(a, "string", "Bookmark UUID"), false);
+        try props.add("limit", try typeValue(a, "integer", "Maximum entries to return"), false);
+        try list.append(a, .{
+            .name = "davinci_browser",
+            .description = "daVinci: browser history and bookmarks - list, search, record, add, update, remove or clear per profile",
             .schema = try props.finish(),
         });
     }
@@ -2101,7 +2210,7 @@ test "tools list has the documented tools and enum schemas" {
     defer parsed.deinit();
     const root = objectField(parsed.value).?;
     const tools = root.get("tools").?.array.items;
-    try testing.expectEqual(@as(usize, 18), tools.len);
+    try testing.expectEqual(@as(usize, 19), tools.len);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_settings\"") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_pane\"") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_tab\"") != null);
@@ -2233,4 +2342,47 @@ test "davinci_agent_message marks a reply cut short by its timeout" {
     defer testing.allocator.free(result.json);
     try testing.expect(!result.is_error);
     try testing.expectEqualStrings("{\"sent\":true,\"reply\":\"step 1\",\"timed_out\":true}", result.json);
+}
+
+test "davinci_browser routes history and bookmark ops to the app endpoint" {
+    const steps = [_]app_endpoint.FakeApp.Step{
+        .{ .method = "browser.history.record", .reply = .{ .result = "{\"recorded\":true}" } },
+        .{ .method = "browser.history.search", .reply = .{ .result = "{\"entries\":[],\"count\":0}" } },
+        .{ .method = "browser.bookmarks.add", .reply = .{ .result = "{\"bookmark\":{\"id\":\"1\"}}" } },
+        .{ .method = "browser.bookmarks.list", .reply = .{ .result = "{\"bookmarks\":[],\"count\":0}" } },
+        .{ .method = "browser.bookmarks.remove", .reply = .{ .result = "{\"removed\":true}" } },
+        .{ .method = "browser.history.clear", .reply = .{ .result = "{\"cleared\":true}" } },
+    };
+    var fake = app_endpoint.FakeApp.init(testing.allocator, &steps);
+    defer fake.deinit();
+    var conn = try app_endpoint.init(testing.allocator, fake.stream(), .mcp, null, null);
+    defer conn.deinit();
+    const env: Env = .{ .allocator = testing.allocator, .io = testing.io, .app = &conn };
+
+    const calls = [_]struct { arguments: []const u8 }{
+        .{ .arguments = "{\"op\":\"history_record\",\"url\":\"https://example.com\",\"title\":\"Example\"}" },
+        .{ .arguments = "{\"op\":\"history_search\",\"query\":\"example\",\"limit\":10}" },
+        .{ .arguments = "{\"op\":\"bookmark_add\",\"url\":\"https://example.com\",\"title\":\"Example\",\"tags\":[\"docs\"]}" },
+        .{ .arguments = "{\"op\":\"bookmark_list\",\"tag\":\"docs\"}" },
+        .{ .arguments = "{\"op\":\"bookmark_remove\",\"url\":\"https://example.com\"}" },
+        .{ .arguments = "{\"op\":\"history_clear\",\"profile\":\"default\"}" },
+    };
+    for (calls) |entry| {
+        const result = call(env, "davinci_browser", entry.arguments);
+        defer testing.allocator.free(result.json);
+        try testing.expect(!result.is_error);
+    }
+    try testing.expectEqual(steps.len, fake.calls.items.len);
+    try testing.expectEqualStrings("browser.bookmarks.add", fake.calls.items[2]);
+    try testing.expect(std.mem.indexOf(u8, fake.params.items[2], "\"docs\"") != null);
+
+    const bad_op = call(env, "davinci_browser", "{\"op\":\"nope\"}");
+    defer testing.allocator.free(bad_op.json);
+    try testing.expect(bad_op.is_error);
+    try testing.expect(std.mem.indexOf(u8, bad_op.json, "invalid_params") != null);
+
+    const missing_url = call(env, "davinci_browser", "{\"op\":\"history_record\"}");
+    defer testing.allocator.free(missing_url.json);
+    try testing.expect(missing_url.is_error);
+    try testing.expect(std.mem.indexOf(u8, missing_url.json, "invalid_params") != null);
 }

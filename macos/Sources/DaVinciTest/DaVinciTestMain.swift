@@ -135,6 +135,7 @@ struct DaVinciTestMain {
         FinderChecks.run(check)
         RenameSheetChecks.run(check)
         BrowserPaneChecks.run(check)
+        BrowserRecordsChecks.run(check)
         OpenHereChecks.run(check)
         FirstRunChecks.run(check)
         ChromeChecks.run(check)

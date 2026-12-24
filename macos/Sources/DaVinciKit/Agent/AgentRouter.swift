@@ -183,5 +183,6 @@ public enum AgentHandlers {
         SetupHandlers.register(into: router)
         ConsentHandlers.register(into: router)
         ExtrasHandlers.register(into: router)
+        BrowserRecordsHandlers.register(into: router)
     }
 }
