@@ -425,28 +425,59 @@ enum TabChecks {
                 "tabs": [["tab_id": tabID, "panes": [["pane_id": paneID, "kind": "terminal"]]]],
             ]],
         ]
-        let removed = DaemonLayoutRemovals(windowList: oneTabLeft, windowID: windowID, shown: shown)
+        let removed = DaemonLayoutChanges(windowList: oneTabLeft, windowID: windowID, shown: shown)
         check("tabs-daemon: an outside close drops the missing pane", removed.paneIDs == [otherPane])
         check("tabs-daemon: an outside close drops the missing tab", removed.tabIDs == [otherTab])
         check("tabs-daemon: the window is still there", !removed.windowGone)
-        let unchanged = DaemonLayoutRemovals(
+        let unchanged = DaemonLayoutChanges(
             windowList: oneTabLeft,
             windowID: windowID,
             shown: [(tabID, [paneID])]
         )
         check("tabs-daemon: a matching listing removes nothing", unchanged.isEmpty)
-        let gone = DaemonLayoutRemovals(
+        let gone = DaemonLayoutChanges(
             windowList: ["revision": NSNumber(value: 10), "windows": []],
             windowID: windowID,
             shown: shown
         )
         check("tabs-daemon: a final page without the window means it is gone", gone.windowGone)
-        let paged = DaemonLayoutRemovals(
+        let paged = DaemonLayoutChanges(
             windowList: ["revision": NSNumber(value: 10), "windows": [], "next_offset": NSNumber(value: 64)],
             windowID: windowID,
             shown: shown
         )
         check("tabs-daemon: a window on a later page is not gone", paged.isEmpty)
+        check("tabs-daemon: removals alone are not additions", !removed.hasAdditions)
+        let added = DaemonLayoutChanges(
+            windowList: [
+                "revision": NSNumber(value: 11),
+                "windows": [[
+                    "window_id": windowID,
+                    "tabs": [["tab_id": tabID, "panes": [
+                        ["pane_id": paneID, "kind": "terminal"],
+                        ["pane_id": otherPane, "kind": "terminal"],
+                    ]]],
+                ]],
+            ],
+            windowID: windowID,
+            shown: [(tabID, [paneID])]
+        )
+        check("tabs-daemon: an outside split is an addition", added.hasAdditions && added.paneIDs.isEmpty)
+        let browserAdded = DaemonLayoutChanges(
+            windowList: [
+                "revision": NSNumber(value: 12),
+                "windows": [[
+                    "window_id": windowID,
+                    "tabs": [["tab_id": tabID, "panes": [
+                        ["pane_id": paneID, "kind": "terminal"],
+                        ["pane_id": otherPane, "kind": "browser"],
+                    ]]],
+                ]],
+            ],
+            windowID: windowID,
+            shown: [(tabID, [paneID])]
+        )
+        check("tabs-daemon: a browser pane is not a terminal addition", browserAdded.isEmpty)
 
         let creation = DaemonTabLayout.parseCreation([
             "window_id": windowID,

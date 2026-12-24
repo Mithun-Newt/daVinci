@@ -127,6 +127,49 @@ fn appPointer(allocator: std.mem.Allocator, options: Options, owned: *?app_endpo
     return &owned.*.?;
 }
 
+fn callTool(
+    allocator: std.mem.Allocator,
+    options: Options,
+    owned_app: *?app_endpoint.AppConnection,
+    name: []const u8,
+    arguments_json: []const u8,
+) mcp_tools.ToolResult {
+    return mcp_tools.call(.{
+        .allocator = allocator,
+        .io = options.io,
+        .connector = options.connector,
+        .app = appPointer(allocator, options, owned_app),
+        .pane = options.pane,
+    }, name, arguments_json);
+}
+
+fn dropApp(owned: *?app_endpoint.AppConnection) void {
+    if (owned.*) |*conn| conn.deinit();
+    owned.* = null;
+}
+
+const AppLoss = enum { kept, dropped, unsent };
+
+/// A transport error code means the owned app connection is dead. A failed
+/// write never reached the app; a failed read might have, so it is not resent.
+fn lostApp(allocator: std.mem.Allocator, options: Options, outcome: mcp_tools.ToolResult) AppLoss {
+    if (!outcome.is_error or options.app != null) return .kept;
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, outcome.json, .{}) catch return .kept;
+    defer parsed.deinit();
+    if (parsed.value != .object) return .kept;
+    const failure = parsed.value.object.get("error") orelse return .kept;
+    if (failure != .object) return .kept;
+    const code = failure.object.get("code") orelse return .kept;
+    if (code != .string) return .kept;
+    if (std.mem.eql(u8, code.string, "Write")) return .unsent;
+    if (std.mem.eql(u8, code.string, "Read") or std.mem.eql(u8, code.string, "EndOfStream") or
+        std.mem.eql(u8, code.string, "Protocol"))
+    {
+        return .dropped;
+    }
+    return .kept;
+}
+
 fn handleLine(
     allocator: std.mem.Allocator,
     line: []const u8,
@@ -229,14 +272,20 @@ fn handleLine(
             try allocator.dupe(u8, "{}");
         defer allocator.free(arguments_json);
 
-        const app = appPointer(allocator, options, owned_app);
-        const outcome = mcp_tools.call(.{
-            .allocator = allocator,
-            .io = options.io,
-            .connector = options.connector,
-            .app = app,
-            .pane = options.pane,
-        }, name_value.string, arguments_json);
+        var outcome = callTool(allocator, options, owned_app, name_value.string, arguments_json);
+        switch (lostApp(allocator, options, outcome)) {
+            .kept => {},
+            .dropped => dropApp(owned_app),
+            // The app closed the connection before reading the request (it
+            // quit, restarted or dropped an idle client), so nothing ran and
+            // the call is safe to send once more on a new connection.
+            .unsent => {
+                dropApp(owned_app);
+                allocator.free(outcome.json);
+                outcome = callTool(allocator, options, owned_app, name_value.string, arguments_json);
+                if (lostApp(allocator, options, outcome) != .kept) dropApp(owned_app);
+            },
+        }
         defer allocator.free(outcome.json);
         const result = try toolCallResult(allocator, outcome);
         defer allocator.free(result);
@@ -476,6 +525,20 @@ test "a tool error's text names its code and message" {
     const result = try toolCallResult(testing.allocator, .{ .json = json, .is_error = true });
     defer testing.allocator.free(result);
     try testing.expect(std.mem.indexOf(u8, result, "\"text\":\"error: invalid_params: needs a pane\"") != null);
+}
+
+test "a lost app connection is resent only when the request was never written" {
+    const options: Options = .{ .io = testing.io };
+    const cases = [_]struct { json: []const u8, want: AppLoss }{
+        .{ .json = "{\"error\":{\"code\":\"Write\",\"message\":\"\"}}", .want = .unsent },
+        .{ .json = "{\"error\":{\"code\":\"EndOfStream\",\"message\":\"\"}}", .want = .dropped },
+        .{ .json = "{\"error\":{\"code\":\"not_found\",\"message\":\"no pane\"}}", .want = .kept },
+    };
+    for (cases) |case| {
+        const json = try testing.allocator.dupe(u8, case.json);
+        defer testing.allocator.free(json);
+        try testing.expectEqual(case.want, lostApp(testing.allocator, options, .{ .json = json, .is_error = true }));
+    }
 }
 
 test "scripted stdio session calls every tool against fake app and daemon" {

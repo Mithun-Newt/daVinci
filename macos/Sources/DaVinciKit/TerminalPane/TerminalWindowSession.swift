@@ -971,7 +971,7 @@ public final class TerminalWindowSession: NSObject {
                     ?? tab.paneIDs
             )
         }
-        let gone = DaemonLayoutRemovals(windowList: list, windowID: windowID, shown: shown)
+        let gone = DaemonLayoutChanges(windowList: list, windowID: windowID, shown: shown)
         guard !gone.isEmpty else { return }
         let selectedTabID = currentTab?.daemonTabID
         if !gone.windowGone {
@@ -983,7 +983,7 @@ public final class TerminalWindowSession: NSObject {
                 tabs.removeAll { $0.daemonTabID == tabID }
             }
         }
-        if gone.windowGone || tabs.isEmpty {
+        if gone.windowGone || (tabs.isEmpty && !gone.hasAdditions) {
             for tab in tabs {
                 removeWorkspace(tab.daemonTabID)
             }
@@ -997,7 +997,16 @@ public final class TerminalWindowSession: NSObject {
         }
         selectedTabIndex = selectedTabID.flatMap { id in
             tabs.firstIndex { $0.daemonTabID == id }
-        } ?? min(selectedTabIndex, tabs.count - 1)
+        } ?? max(0, min(selectedTabIndex, tabs.count - 1))
+        // A pane another client added has no place in this window's tree, so
+        // only a tab that gained one is rebuilt from the listing.
+        if gone.hasAdditions,
+           let layout = DaemonTabLayout.parse(windowList: list, preferredPaneID: selectedPaneID),
+           layout.windowID == windowID
+        {
+            applyLayout(layout, selectLast: false)
+            return
+        }
         dismissControlFailure()
         showSelectedTab(focus: window?.isKeyWindow == true)
         notifyUpdate()

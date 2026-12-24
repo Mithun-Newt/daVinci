@@ -330,7 +330,13 @@ final class AgentEndpointConnection: @unchecked Sendable {
     private func processIncoming() {
         while !closed {
             guard incoming.count >= AgentFrameCodec.headerLength else {
-                armFrameDeadlineIfNeeded()
+                // The deadline runs from a frame's first byte; an idle
+                // connection between frames has none (docs/protocol.md).
+                if incoming.isEmpty {
+                    disarmFrameDeadline()
+                } else {
+                    armFrameDeadlineIfNeeded()
+                }
                 return
             }
             let header: AgentFrameHeader

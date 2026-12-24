@@ -150,17 +150,18 @@ public struct DaemonTabLayout: Equatable, Sendable {
     }
 }
 
-/// What a fresh `window.list` no longer has of the tabs and panes one window
-/// shows. The daemon sends no layout events, so a close by another client
-/// (the CLI, an agent, a script) is found by comparing a listing. Only
-/// removals are reported: dropping a pane keeps the split tree of the rest,
-/// while a full reload would flatten it.
-public struct DaemonLayoutRemovals: Equatable, Sendable {
+/// How a fresh `window.list` differs from the tabs and panes one window shows.
+/// The daemon sends no layout events, so a change by another client (the CLI,
+/// an agent, a script) is found by comparing a listing. Removals are listed
+/// so dropping a pane keeps the split tree of the rest; additions only say
+/// that the listing has terminal panes or tabs the window does not draw.
+public struct DaemonLayoutChanges: Equatable, Sendable {
     public private(set) var windowGone = false
     public private(set) var tabIDs: [String] = []
     public private(set) var paneIDs: [String] = []
+    public private(set) var hasAdditions = false
 
-    public var isEmpty: Bool { !windowGone && tabIDs.isEmpty && paneIDs.isEmpty }
+    public var isEmpty: Bool { !windowGone && tabIDs.isEmpty && paneIDs.isEmpty && !hasAdditions }
 
     /// `shown` is each tab's daemon ID and the pane IDs the window draws for it.
     public init(windowList: [String: Any], windowID: String, shown: [(tabID: String, paneIDs: [String])]) {
@@ -171,17 +172,27 @@ public struct DaemonLayoutRemovals: Equatable, Sendable {
             return
         }
         var listed: [String: Set<String>] = [:]
+        var listedTerminals: [String: Set<String>] = [:]
         for tab in window["tabs"] as? [[String: Any]] ?? [] {
             guard let tabID = tab["tab_id"] as? String else { continue }
             let panes = tab["panes"] as? [[String: Any]] ?? []
             listed[tabID] = Set(panes.compactMap { $0["pane_id"] as? String })
+            listedTerminals[tabID] = Set(panes.compactMap { pane in
+                pane["kind"] as? String == "terminal" ? pane["pane_id"] as? String : nil
+            })
         }
+        let shownByTab = Dictionary(shown.map { ($0.tabID, Set($0.paneIDs)) }, uniquingKeysWith: { first, _ in first })
         for tab in shown {
             guard let panes = listed[tab.tabID] else {
                 tabIDs.append(tab.tabID)
                 continue
             }
             paneIDs += tab.paneIDs.filter { !panes.contains($0) }
+        }
+        for (tabID, terminals) in listedTerminals where !terminals.isEmpty {
+            if !terminals.isSubset(of: shownByTab[tabID] ?? []) {
+                hasAdditions = true
+            }
         }
     }
 }
