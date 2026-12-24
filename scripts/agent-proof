@@ -66,17 +66,20 @@ mcp_pid=
 
 cleanup() {
   trap - EXIT INT TERM
+  # The daemon names the bundle as /tmp/dvp.…; $bundle is /private/tmp/dvp.….
+  # The shorter spelling is a substring of both and still names only this run.
+  match="${bundle#/private}/Contents/"
   exec 3>&- 2>/dev/null || true
   [ -n "${mcp_pid:-}" ] && kill "$mcp_pid" 2>/dev/null || true
   [ -n "${app_pid:-}" ] && kill "$app_pid" 2>/dev/null || true
   sleep 0.2 2>/dev/null || true
-  for pid in $(pgrep -f "$bundle/Contents/" 2>/dev/null || true); do
+  for pid in $(pgrep -f "$match" 2>/dev/null || true); do
     [ "$pid" = "$$" ] && continue
     [ -n "${mcp_pid:-}" ] && [ "$pid" = "$mcp_pid" ] && continue
     kill "$pid" 2>/dev/null || true
   done
   sleep 0.2 2>/dev/null || true
-  for pid in $(pgrep -f "$bundle/Contents/" 2>/dev/null || true); do
+  for pid in $(pgrep -f "$match" 2>/dev/null || true); do
     [ "$pid" = "$$" ] && continue
     kill -9 "$pid" 2>/dev/null || true
   done
