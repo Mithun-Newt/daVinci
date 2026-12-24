@@ -63,6 +63,10 @@ pub const agents_text =
     \\                                          git worktrees, each opened in a pane
     \\  setup claude|codex|opencode [--apply] [--force]
     \\                                          add daVinci's MCP server and skill to a harness
+    \\  machine list|add <host>|remove <host>|connect <host>|disconnect <host>
+    \\        |open <host> [--window|--tab|--pane] [--count n] [--direction d]
+    \\        [--cwd dir] [--command c] [--title t]
+    \\                                          SSH machines and their panes
     \\
     \\Options:
     \\  --json                                  Machine-readable output
@@ -75,8 +79,8 @@ pub fn writeAgents(writer: *std.Io.Writer) !void {
 
 test "agents help lists the new commands" {
     for ([_][]const u8{
-        "state",    "actions", "action", "config", "mcp", "agent",
-        "worktree", "setup",
+        "state",    "actions", "action",  "config", "mcp", "agent",
+        "worktree", "setup",   "machine",
     }) |name| {
         try std.testing.expect(std.mem.indexOf(u8, agents_text, name) != null);
     }

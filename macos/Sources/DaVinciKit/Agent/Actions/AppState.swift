@@ -88,6 +88,7 @@ enum AgentAppState {
         if let keyWindowID { state["key_window"] = .string(keyWindowID) }
         if let focusedPane { state["focused_pane"] = .string(focusedPane) }
         if let openUI = openUI() { state["open_ui"] = .string(openUI) }
+        state["machines"] = AgentMachineAccess.summary()["machines"]
         return .object(state)
     }
 

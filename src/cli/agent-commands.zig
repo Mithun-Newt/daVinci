@@ -46,6 +46,7 @@ pub fn run(allocator: std.mem.Allocator, argv: []const []const u8, options: Opti
     if (std.mem.eql(u8, command, "actions")) return execActions(allocator, rest, options);
     if (std.mem.eql(u8, command, "action")) return execAction(allocator, rest, options);
     if (std.mem.eql(u8, command, "config")) return execConfig(allocator, rest, options);
+    if (std.mem.eql(u8, command, "machine")) return execMachine(allocator, rest, options);
     printError(options.err, "unknown agent command");
     return exit_usage;
 }
@@ -1236,12 +1237,235 @@ pub fn runConfig(allocator: std.mem.Allocator, args: []const []const u8, out: *s
     return skeletonRun(allocator, args, out, execConfig);
 }
 
+pub fn runMachine(allocator: std.mem.Allocator, args: []const []const u8, out: *std.Io.Writer) !void {
+    return skeletonRun(allocator, args, out, execMachine);
+}
+
+fn execMachine(allocator: std.mem.Allocator, argv: []const []const u8, options: Options) u8 {
+    var ctx: Context = .{ .allocator = allocator, .options = options };
+    var tokens: std.ArrayList([]const u8) = .empty;
+    defer tokens.deinit(allocator);
+    for (argv) |token| {
+        if (std.mem.eql(u8, token, "--json")) {
+            ctx.json = true;
+        } else {
+            tokens.append(allocator, token) catch return outOfMemory(&ctx);
+        }
+    }
+    if (tokens.items.len == 0) {
+        printError(options.err, "machine needs list, add, remove, connect, disconnect or open");
+        return exit_usage;
+    }
+    const sub = tokens.items[0];
+    const rest = tokens.items[1..];
+    const method: []const u8 = if (std.mem.eql(u8, sub, "list"))
+        "machine.list"
+    else if (std.mem.eql(u8, sub, "add"))
+        "machine.add"
+    else if (std.mem.eql(u8, sub, "remove"))
+        "machine.remove"
+    else if (std.mem.eql(u8, sub, "connect"))
+        "machine.connect"
+    else if (std.mem.eql(u8, sub, "disconnect"))
+        "machine.disconnect"
+    else if (std.mem.eql(u8, sub, "open"))
+        "machine.open"
+    else {
+        printError(options.err, "machine needs list, add, remove, connect, disconnect or open");
+        return exit_usage;
+    };
+
+    var map: std.json.ObjectMap = .empty;
+    defer map.deinit(allocator);
+    var positional: ?[]const u8 = null;
+    var index: usize = 0;
+    while (index < rest.len) : (index += 1) {
+        const token = rest[index];
+        const value_flag: ?[]const u8 = if (std.mem.eql(u8, token, "--host"))
+            "host"
+        else if (std.mem.eql(u8, token, "--machine-id"))
+            "machine_id"
+        else if (std.mem.eql(u8, token, "--address"))
+            "address"
+        else if (std.mem.eql(u8, token, "--user"))
+            "user"
+        else if (std.mem.eql(u8, token, "--port"))
+            "port"
+        else if (std.mem.eql(u8, token, "--identity"))
+            "identity"
+        else if (std.mem.eql(u8, token, "--kind"))
+            "kind"
+        else if (std.mem.eql(u8, token, "--direction"))
+            "direction"
+        else if (std.mem.eql(u8, token, "--cwd"))
+            "cwd"
+        else if (std.mem.eql(u8, token, "--command"))
+            "command"
+        else if (std.mem.eql(u8, token, "--title"))
+            "title"
+        else if (std.mem.eql(u8, token, "--target-pane"))
+            "pane"
+        else
+            null;
+        if (value_flag) |field| {
+            index += 1;
+            if (index >= rest.len) return missingValue(&ctx, token);
+            map.put(allocator, field, .{ .string = rest[index] }) catch return outOfMemory(&ctx);
+        } else if (std.mem.eql(u8, token, "--count")) {
+            index += 1;
+            if (index >= rest.len) return missingValue(&ctx, token);
+            const count = std.fmt.parseInt(i64, rest[index], 10) catch {
+                printError(options.err, "--count needs a whole number");
+                return exit_usage;
+            };
+            map.put(allocator, "count", .{ .integer = count }) catch return outOfMemory(&ctx);
+        } else if (std.mem.eql(u8, token, "--window")) {
+            map.put(allocator, "kind", .{ .string = "window" }) catch return outOfMemory(&ctx);
+        } else if (std.mem.eql(u8, token, "--tab")) {
+            map.put(allocator, "kind", .{ .string = "tab" }) catch return outOfMemory(&ctx);
+        } else if (std.mem.eql(u8, token, "--pane")) {
+            map.put(allocator, "kind", .{ .string = "pane" }) catch return outOfMemory(&ctx);
+        } else if (std.mem.startsWith(u8, token, "-")) {
+            printError(options.err, "unknown option for machine");
+            return exit_usage;
+        } else if (positional == null) {
+            positional = token;
+        } else {
+            printError(options.err, "unexpected argument for machine");
+            return exit_usage;
+        }
+    }
+    if (positional) |value| {
+        const field = if (std.mem.eql(u8, sub, "add"))
+            "host"
+        else if (std.mem.eql(u8, sub, "remove"))
+            "host"
+        else if (std.mem.eql(u8, sub, "connect"))
+            "host"
+        else if (std.mem.eql(u8, sub, "disconnect"))
+            "host"
+        else if (std.mem.eql(u8, sub, "open"))
+            "host"
+        else
+            "";
+        if (field.len != 0 and map.get(field) == null) {
+            map.put(allocator, field, .{ .string = value }) catch return outOfMemory(&ctx);
+        }
+    }
+    if (std.mem.eql(u8, sub, "add") and map.get("host") == null and map.get("address") == null) {
+        printError(options.err, "machine add needs a host or address");
+        return exit_usage;
+    }
+    if ((std.mem.eql(u8, sub, "remove") or std.mem.eql(u8, sub, "connect") or
+        std.mem.eql(u8, sub, "disconnect") or std.mem.eql(u8, sub, "open")) and
+        map.get("host") == null and map.get("machine_id") == null)
+    {
+        printError(options.err, "machine needs a host or machine id");
+        return exit_usage;
+    }
+    const params = std.json.Stringify.valueAlloc(allocator, std.json.Value{ .object = map }, .{}) catch
+        return outOfMemory(&ctx);
+    defer allocator.free(params);
+
+    var handle = acquireApp(allocator, options);
+    defer handle.deinit();
+    if (handle.failure) |failure| return reportAppFailure(&ctx, failure, "", "");
+    const conn = handle.conn() orelse return reportAppFailure(&ctx, error.AppNotRunning, "app_not_running", "the app is not running");
+    const result = conn.call(method, params) catch |failure|
+        return reportAppFailure(&ctx, failure, conn.lastErrorCode(), conn.lastErrorMessage());
+    defer allocator.free(result);
+    if (ctx.json) {
+        options.out.writeAll(result) catch {};
+        options.out.writeAll("\n") catch {};
+        return exit_ok;
+    }
+    const parsed = parseJsonValue(allocator, result) orelse return protocolError(&ctx);
+    defer parsed.deinit();
+    const object = switch (parsed.value) {
+        .object => |value| value,
+        else => return protocolError(&ctx),
+    };
+    if (std.mem.eql(u8, sub, "list")) {
+        if (object.get("machines")) |machines| {
+            if (machines == .array) {
+                for (machines.array.items) |item| {
+                    if (item != .object) continue;
+                    const machine = item.object;
+                    const id = stringField(machine, "id") orelse "";
+                    const display = stringField(machine, "display_name") orelse "";
+                    const state = stringField(machine, "state") orelse "";
+                    const local = if (machine.get("local")) |flag| flag == .bool and flag.bool else false;
+                    options.out.print("machine {s} {s} {s} {s}\n", .{
+                        shortId(id),
+                        display,
+                        if (local) "local" else (stringField(machine, "host") orelse ""),
+                        state,
+                    }) catch {};
+                }
+            }
+        }
+        if (object.get("saved")) |saved| {
+            if (saved == .array) {
+                for (saved.array.items) |item| {
+                    if (item != .object) continue;
+                    const host = stringField(item.object, "host") orelse "";
+                    options.out.print("saved {s}\n", .{host}) catch {};
+                }
+            }
+        }
+        return exit_ok;
+    }
+    if (std.mem.eql(u8, sub, "open")) {
+        options.out.print("window {s} tab {s} pane {s}\n", .{
+            shortId(stringField(object, "window_id") orelse ""),
+            shortId(stringField(object, "tab_id") orelse ""),
+            shortId(stringField(object, "pane_id") orelse ""),
+        }) catch {};
+        return exit_ok;
+    }
+    if (object.get("host")) |host| {
+        if (host == .string) options.out.print("{s} {s}\n", .{ sub, host.string }) catch {};
+    } else {
+        options.out.writeAll(result) catch {};
+        options.out.writeAll("\n") catch {};
+    }
+    return exit_ok;
+}
+
 const testing = std.testing;
 
 fn tmpDirPath(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]u8 {
     var buffer: [std.fs.max_path_bytes]u8 = undefined;
     const length = try tmp.dir.realPath(testing.io, &buffer);
     return allocator.dupe(u8, buffer[0..length]);
+}
+
+test "machine command routes list, add and connect through the app endpoint" {
+    const steps = [_]app_endpoint.FakeApp.Step{
+        .{ .method = "machine.list", .reply = .{ .result = "{\"machines\":[{\"id\":\"local\",\"display_name\":\"This Mac\",\"local\":true,\"state\":\"Connected\"}],\"saved\":[{\"host\":\"a@b\"}]}" } },
+        .{ .method = "machine.add", .reply = .{ .result = "{\"saved\":true,\"host\":\"a@b\"}" } },
+        .{ .method = "machine.connect", .reply = .{ .result = "{\"machine_id\":\"m\",\"host\":\"a@b\",\"connecting\":true}" } },
+    };
+    var fake = app_endpoint.FakeApp.init(testing.allocator, &steps);
+    defer fake.deinit();
+    var conn = try app_endpoint.init(testing.allocator, fake.stream(), .cli, null, null);
+    defer conn.deinit();
+    var out1: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out1.deinit();
+    var out2: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out2.deinit();
+    var out3: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out3.deinit();
+    var err_out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer err_out.deinit();
+    try testing.expectEqual(exit_ok, run(testing.allocator, &.{ "machine", "list" }, .{ .io = testing.io, .out = &out1.writer, .err = &err_out.writer, .app = &conn }));
+    try testing.expect(std.mem.indexOf(u8, out1.written(), "saved a@b") != null);
+    try testing.expectEqual(exit_ok, run(testing.allocator, &.{ "machine", "add", "a@b" }, .{ .io = testing.io, .out = &out2.writer, .err = &err_out.writer, .app = &conn }));
+    try testing.expect(std.mem.indexOf(u8, out2.written(), "add a@b") != null);
+    try testing.expectEqual(exit_ok, run(testing.allocator, &.{ "machine", "connect", "a@b" }, .{ .io = testing.io, .out = &out3.writer, .err = &err_out.writer, .app = &conn }));
+    try testing.expect(std.mem.indexOf(u8, out3.written(), "connect a@b") != null);
+    try testing.expectEqual(steps.len, fake.index);
+    try testing.expect(std.mem.indexOf(u8, fake.params.items[1], "\"host\":\"a@b\"") != null);
 }
 
 test "embedded schema is valid json and has agent defaults" {

@@ -148,6 +148,10 @@ public final class AgentRouter {
         handlers[handler.method] = handler
     }
 
+    public func handles(_ method: String) -> Bool {
+        handlers[method] != nil
+    }
+
     public func handle(
         method: String,
         params: JSONValue,

@@ -381,6 +381,27 @@ davinci version --json
 Human output is `daVinci <version> (build <build>)`. JSON is
 `{"version":"...","build":"..."}`. The command does not connect to the daemon.
 
+### `davinci machine`
+
+List, add, remove, connect, disconnect and open a pane or window on an SSH
+machine. The machine list and its saved hosts live in `machines.toml` beside
+`config.toml`, and the commands call the app endpoint so the app's Machines
+code owns connections and windows.
+
+```sh
+davinci machine list [--json]
+davinci machine add <user@host> [--identity ~/.ssh/id_ed25519]
+davinci machine remove <user@host>
+davinci machine connect <user@host>
+davinci machine disconnect <user@host>
+davinci machine open <user@host> [--window|--tab|--pane] [--count 10] [--direction right] [--command "make test"]
+```
+
+Every machine command also accepts `--json`. Connections and opening a pane on
+a machine ask the person for consent; saved host edits are undoable changes.
+`davinci --on <host>` forwards any other command to that machine's CLI over
+SSH, the same remote daemon path.
+
 ### `davinci help`
 
 Print the one-screen help. `--help`, `-h` and `help` are equivalent.

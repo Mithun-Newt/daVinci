@@ -232,6 +232,48 @@ public struct SplitLayout: Equatable, Sendable {
         root = Self.equalizing(root).node
     }
 
+    /// Exchange the positions of two panes. Focus stays on the same pane ID.
+    public mutating func swapPanes(_ first: WorkspaceID, _ second: WorkspaceID) throws {
+        guard contains(first), contains(second) else { throw WorkspaceError.unknownPane }
+        guard first != second, let a = pane(first), let b = pane(second) else { return }
+        root = Self.replaced(root, ids: [first: b, second: a])
+    }
+
+    /// Move a pane beside another at `direction`, keeping focus on it.
+    public mutating func movePane(
+        _ paneID: WorkspaceID,
+        beside targetID: WorkspaceID,
+        direction: WorkspaceDirection
+    ) throws {
+        guard contains(paneID), contains(targetID) else { throw WorkspaceError.unknownPane }
+        guard paneID != targetID, case .split = root else { return }
+        guard let moved = pane(paneID) else { throw WorkspaceError.unknownPane }
+        var next: WorkspaceID?
+        guard let rest = Self.removing(root, target: paneID, nextFocus: &next),
+              let depth = Self.depth(rest, target: targetID, level: 0),
+              depth + 1 <= WorkspaceLimits.maxSplitDepth
+        else { throw WorkspaceError.unknownPane }
+        let (replaced, found) = Self.splitting(
+            rest, target: targetID, added: moved, splitID: .random(),
+            axis: direction.axis, newFirst: direction.newIsFirst
+        )
+        guard found else { throw WorkspaceError.unknownPane }
+        root = replaced; focus = paneID; zoomed = false
+    }
+
+    private static func replaced(
+        _ node: WorkspaceNode,
+        ids: [WorkspaceID: WorkspacePane]
+    ) -> WorkspaceNode {
+        switch node {
+        case .pane(let pane): return .pane(ids[pane.id] ?? pane)
+        case .split(var split):
+            split.first = replaced(split.first, ids: ids)
+            split.second = replaced(split.second, ids: ids)
+            return .split(split)
+        }
+    }
+
     /// Finds an edge-sharing neighbor in the unzoomed layout. The largest
     /// shared edge wins, then the closest center; ties follow tree order.
     public func neighbor(of pane: WorkspaceID, direction: WorkspaceDirection) -> WorkspaceID? {

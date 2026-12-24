@@ -111,7 +111,10 @@ enum ConfigSchemaChecks {
             legacyConfig?.appearance == .dark
         )
         let notLive = Set(entries.filter { !$0.live }.map(\.key))
-        check("config schema: only window.showOnLaunch waits for launch", notLive == ["window.showOnLaunch"])
+        check(
+            "config schema: every Settings control and schema key applies live",
+            notLive.isEmpty
+        )
     }
 
     // MARK: - Settings controls

@@ -8,6 +8,8 @@ enum ActionCatalogHandlers {
         router.register(ActionsListHandler())
         router.register(ActionsInvokeHandler())
         router.register(AppStateHandler())
+        AgentPaneTabHandlers.register(into: router)
+        AgentMachineHandlers.register(into: router)
     }
 }
 
@@ -284,12 +286,29 @@ private struct ActionsListHandler: AgentHandler {
                 session: targetSession,
                 window: targetWindow
             )
+            var parameterSchema: [String: JSONValue] = [
+                "pane": .object([
+                    "type": .string("id"),
+                    "required": .bool(false),
+                    "description": .string("Target pane ID"),
+                ]),
+            ]
+            for param in action.catalogParams where param.name != "pane" {
+                parameterSchema[param.name] = .object([
+                    "type": .string(param.type),
+                    "required": .bool(param.required),
+                ])
+            }
             var object: [String: JSONValue] = [
                 "id": .string(action.rawValue),
                 "title": .string(action.title),
                 "group": .string(action.group.rawValue),
                 "effect": .string(action.effect.rawValue),
                 "params": .array(action.catalogParams.map(\.json)),
+                "input_schema": .object([
+                    "type": .string("object"),
+                    "properties": .object(parameterSchema),
+                ]),
                 "available": .bool(available),
             ]
             if let shortcut = AgentActionCatalog.binding(for: action) {

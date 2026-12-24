@@ -79,6 +79,7 @@ pub const Command = union(enum) {
     agent: []const []const u8,
     worktree: []const []const u8,
     setup: []const []const u8,
+    machine: []const []const u8,
     new: NewOptions,
     ls,
     attach: struct { pane: []const u8 },
@@ -199,6 +200,9 @@ pub fn parse(args: []const []const u8) ParseError!Parsed {
     }
     if (std.mem.eql(u8, command, "setup")) {
         return .{ .command = .{ .setup = cursor.rest() }, .json = json, .on = on };
+    }
+    if (std.mem.eql(u8, command, "machine")) {
+        return .{ .command = .{ .machine = cursor.rest() }, .json = json, .on = on };
     }
 
     if (std.mem.eql(u8, command, "new")) {

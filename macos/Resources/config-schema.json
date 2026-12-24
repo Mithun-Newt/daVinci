@@ -111,7 +111,7 @@
       "default" : true,
       "description" : "Open a window when daVinci starts.",
       "key" : "window.showOnLaunch",
-      "live" : false,
+      "live" : true,
       "personOnly" : false,
       "type" : "bool"
     },

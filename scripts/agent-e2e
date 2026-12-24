@@ -1,0 +1,339 @@
+#!/bin/sh
+# End-to-end check through `davinci mcp` over stdio only.
+#
+# Usage: scripts/agent-e2e
+#
+# Starts the dev app in the isolated profile, then drives it with newline-
+# delimited JSON-RPC through `davinci mcp`. It creates ten panes in one call,
+# checks state, sends and reads text, sets and undoes a setting, creates,
+# renames and closes a tab, adds and removes a fake SSH machine entry, tries
+# localhost only when BatchMode SSH works, and closes everything it made.
+# Prints one timing line per step. Nothing is left running.
+
+set -eu
+
+cd "$(dirname "$0")/.."
+root=$(pwd)
+
+app_name=${DAVINCI_DEV_APP_NAME:-"daVinci Dev"}
+bundle="$root/zig-out/dev/$app_name.app"
+cli="$root/zig-out/bin/davinci"
+
+fail() {
+  printf 'agent-e2e: FAIL %s\n' "$*" >&2
+  if [ "${DAVINCI_AGENT_E2E_DEBUG:-0}" = 1 ]; then
+    [ -n "${response:-}" ] && printf 'agent-e2e: last response: %s\n' "$response" >&2 || true
+    [ -n "${log:-}" ] && [ -f "$log" ] && tail -n 40 "$log" >&2 || true
+    [ -n "${mcp_err:-}" ] && [ -f "$mcp_err" ] && tail -n 40 "$mcp_err" >&2 || true
+  fi
+  exit 1
+}
+
+[ -x "$cli" ] || fail "davinci CLI is not built (run zig build)"
+[ -d "$bundle" ] || fail "dev bundle is missing (run scripts/dev --no-launch)"
+
+work=$(mktemp -d "/private/tmp/dve2e.XXXXXX")
+log="$work/app.log"
+mcp_out="$work/mcp.out"
+mcp_err="$work/mcp.err"
+pane_ids_file="$work/panes.txt"
+app_pid=
+mcp_pid=
+# A private state directory under the temp work dir keeps this run isolated
+# from the owner's app and from other workers' batch profiles.
+state="$work/state"
+socket="$state/run/davincid.sock"
+app_sock="$state/run/app.sock"
+bundle_base="AgentE2E-$$.app"
+
+cleanup() {
+  trap - EXIT INT TERM
+  exec 3>&- 2>/dev/null || true
+  [ -n "${mcp_pid:-}" ] && kill "$mcp_pid" 2>/dev/null || true
+  [ -n "${app_pid:-}" ] && kill "$app_pid" 2>/dev/null || true
+  sleep 0.2 2>/dev/null || true
+  for pid in $(pgrep -f "$bundle_base/Contents/" 2>/dev/null || true); do
+    [ "$pid" = "$$" ] && continue
+    kill "$pid" 2>/dev/null || true
+  done
+  sleep 0.3 2>/dev/null || true
+  for pid in $(pgrep -f "$bundle_base/Contents/" 2>/dev/null || true); do
+    [ "$pid" = "$$" ] && continue
+    kill -9 "$pid" 2>/dev/null || true
+  done
+  rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+# Run a private copy of the bundle so no other worker's app is touched.
+e2e_bundle="$work/$bundle_base"
+ditto "$bundle" "$e2e_bundle" 2>/dev/null || cp -R "$bundle" "$e2e_bundle"
+exe_name=$(plutil -extract CFBundleExecutable raw "$e2e_bundle/Contents/Info.plist" 2>/dev/null || true)
+[ -n "$exe_name" ] || fail "the dev bundle has no executable name"
+exe="$e2e_bundle/Contents/MacOS/$exe_name"
+[ -x "$exe" ] || fail "the dev bundle executable is missing"
+
+mkdir -p "$state/run"
+chmod 700 "$state" "$state/run" 2>/dev/null || true
+
+bundle_id=${DAVINCI_DEV_BUNDLE_ID:-com.davinci.app.dev}
+me=$(id -un 2>/dev/null || printf 'user')
+env -i \
+  HOME="$HOME" USER="$me" LOGNAME="$me" SHELL="${SHELL:-/bin/zsh}" \
+  TMPDIR="${TMPDIR:-/tmp/}" LANG="${LANG:-en_US.UTF-8}" \
+  PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+  DAVINCI_PROFILE=dev DAVINCI_STATE_DIR="$state" DAVINCI_SOCKET="$socket" \
+  DAVINCI_DEV_APP_NAME="$app_name" DAVINCI_DEV_BUNDLE_ID="$bundle_id" \
+  "$exe" -ApplePersistenceIgnoreState YES -davinci.firstRun.completed YES >>"$log" 2>&1 &
+app_pid=$!
+
+wait_count=0
+while [ "$wait_count" -lt 150 ]; do
+  kill -0 "$app_pid" 2>/dev/null || break
+  if [ -S "$app_sock" ] && [ -S "$socket" ]; then break; fi
+  sleep 0.2
+  wait_count=$((wait_count + 1))
+done
+[ -S "$app_sock" ] && [ -S "$socket" ] || fail "the dev app did not open its sockets"
+
+mkfifo "$work/in"
+(
+  cd "$work" || exit 1
+  exec env -i HOME="$HOME" TMPDIR="${TMPDIR:-/tmp/}" LANG="${LANG:-en_US.UTF-8}" \
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    DAVINCI_STATE_DIR="$state" \
+    DAVINCI_SOCKET="$socket" DAVINCI_APP_SOCKET="$app_sock" \
+    "$cli" mcp
+) <"$work/in" >"$mcp_out" 2>"$mcp_err" &
+mcp_pid=$!
+exec 3>"$work/in"
+
+now_ms() {
+  perl -MTime::HiRes=time -e 'printf "%.0f\n", time * 1000'
+}
+
+step_id=0
+step_count=0
+response=
+last_label=
+elapsed=0
+
+require_success() {
+  case "$response" in
+    *'"isError":true'* | *'"error":{"code"'*)
+      fail "$last_label returned an error"
+      ;;
+  esac
+}
+
+require_text() {
+  case "$response" in
+    *"$1"*) ;;
+    *) fail "$last_label did not contain the expected result" ;;
+  esac
+}
+
+call_step() {
+  label=$1
+  method=$2
+  params=$3
+  step_count=$((step_count + 1))
+  step_id=$((step_id + 1))
+  last_label="step $step_count ($label)"
+  start=$(now_ms)
+  printf '{"jsonrpc":"2.0","id":%d,"method":"%s","params":%s}\n' \
+    "$step_id" "$method" "$params" >&3
+  waited=0
+  response=
+  while [ "$waited" -lt 1200 ]; do
+    response=$(grep -F "\"id\":$step_id," "$mcp_out" 2>/dev/null | head -n 1 || true)
+    [ -n "$response" ] && break
+    if ! kill -0 "$mcp_pid" 2>/dev/null; then break; fi
+    sleep 0.02
+    waited=$((waited + 1))
+  done
+  end=$(now_ms)
+  elapsed=$((end - start))
+  if [ -z "$response" ]; then
+    printf 'step %2d  %-34s %6d ms  FAIL\n' "$step_count" "$label" "$elapsed"
+    fail "$last_label got no response from davinci mcp"
+  fi
+  printf 'step %2d  %-34s %6d ms  ok\n' "$step_count" "$label" "$elapsed"
+}
+
+tool_step() {
+  call_step "$1" "tools/call" \
+    "{\"name\":\"$2\",\"arguments\":$3}"
+}
+
+extract_string() {
+  printf '%s' "$response" | perl -ne 'if (/"'"$1"'":"([^"]*)"/) { print $1; exit }'
+}
+
+extract_number() {
+  printf '%s' "$response" | perl -ne 'if (/"'"$1"'":(-?[0-9]+(?:\.[0-9]+)?)/) { print $1; exit }'
+}
+
+extract_pane_ids() {
+  printf '%s' "$response" | perl -ne '
+    if (/"pane_ids":\[(.*?)\]/) {
+      my $ids = $1;
+      while ($ids =~ /"([0-9a-f]{32})"/g) { print "$1\n" }
+      exit
+    }'
+}
+
+call_step "initialize" "initialize" \
+  '{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"agent-e2e","version":"1"}}'
+require_success
+require_text '"name":"davinci"'
+
+call_step "tools/list" "tools/list" '{}'
+require_success
+require_text '"davinci_pane"'
+require_text '"davinci_tab"'
+require_text '"davinci_window"'
+require_text '"davinci_machine"'
+
+# Wait for the first session to be ready; each attempt is a state call.
+ready=0
+tries=0
+while [ "$tries" -lt 100 ]; do
+  tool_step "state" "davinci_state" '{}'
+  if printf '%s' "$response" | grep -Fq '"focused_pane"'; then
+    ready=1
+    break
+  fi
+  tries=$((tries + 1))
+  sleep 0.1
+done
+[ "$ready" = 1 ] || fail "the dev app did not open a pane"
+initial_pane=$(extract_string focused_pane)
+[ -n "$initial_pane" ] || fail "state returned no focused pane"
+
+tool_step "create 10 panes (one call)" "davinci_pane" \
+  "{\"op\":\"split\",\"pane\":\"$initial_pane\",\"count\":10}"
+require_success
+create_ms=$elapsed
+extract_pane_ids >"$pane_ids_file"
+pane_count=$(wc -l <"$pane_ids_file" | tr -d ' ')
+[ "$pane_count" = 10 ] || fail "create 10 panes returned $pane_count pane ids"
+[ "$create_ms" -lt 2000 ] || fail "create 10 panes took ${create_ms} ms (needs under 2000 ms)"
+printf 'agent-e2e: create 10 panes took %d ms in one call\n' "$create_ms"
+first_pane=$(head -n 1 "$pane_ids_file")
+
+tool_step "state shows every pane" "davinci_state" '{}'
+require_success
+while IFS= read -r id; do
+  require_text "$id"
+done <"$pane_ids_file"
+state_panes=$(printf '%s' "$response" | grep -o '"pane_id":"[0-9a-f]*"' | wc -l | tr -d ' ')
+[ "$state_panes" -ge 10 ] || fail "state lists $state_panes panes after creating 10"
+
+tool_step "send echo hi" "davinci_send" \
+  "{\"pane\":\"$first_pane\",\"text\":\"echo hi\",\"submit\":true}"
+require_success
+tool_step "wait for echo" "davinci_wait" \
+  "{\"pane\":\"$first_pane\",\"kind\":\"text\",\"text\":\"echo hi\",\"timeout_ms\":5000}"
+require_success
+require_text '"matched":true'
+tool_step "read echo back" "davinci_read" \
+  "{\"pane\":\"$first_pane\",\"source\":\"screen\"}"
+require_success
+require_text "echo hi"
+
+tool_step "read font size" "davinci_settings" '{"op":"get","key":"terminal.font.size"}'
+require_success
+baseline_size=$(extract_number "terminal.font.size")
+[ -n "$baseline_size" ] || fail "font size was not readable"
+if [ "$baseline_size" = "13" ]; then target_size=14; else target_size=13; fi
+tool_step "set font size" "davinci_settings" \
+  "{\"op\":\"set\",\"key\":\"terminal.font.size\",\"value\":$target_size}"
+require_success
+require_text '"applied":true'
+tool_step "read changed font size" "davinci_settings" '{"op":"get","key":"terminal.font.size"}'
+require_success
+require_text "\"terminal.font.size\":$target_size"
+tool_step "undo font size" "davinci_settings" '{"op":"undo"}'
+require_success
+require_text '"key":"terminal.font.size"'
+tool_step "read undone font size" "davinci_settings" '{"op":"get","key":"terminal.font.size"}'
+require_success
+require_text "\"terminal.font.size\":$baseline_size"
+
+tool_step "create tab" "davinci_tab" '{"op":"new","cwd":"/tmp"}'
+require_success
+new_tab=$(extract_string tab_id)
+[ -n "$new_tab" ] || fail "tab create returned no tab id"
+suffix=$(printf '%s' "$$" | tr '0-9' 'abcdefghij')
+rename_word="batchproof$suffix"
+tool_step "rename tab" "davinci_tab" \
+  "{\"op\":\"rename\",\"tab_id\":\"$new_tab\",\"name\":\"$rename_word\"}"
+require_success
+require_text "\"name\":\"$rename_word\""
+tool_step "list tabs" "davinci_tab" '{"op":"list"}'
+require_success
+require_text "\"tab_id\":\"$new_tab\""
+require_text "$rename_word"
+tool_step "select tab" "davinci_tab" "{\"op\":\"select\",\"tab_id\":\"$new_tab\"}"
+require_success
+require_text '"focused_pane"'
+tool_step "close tab" "davinci_tab" "{\"op\":\"close\",\"tab_id\":\"$new_tab\"}"
+require_success
+require_text '"closed":true'
+
+fake_host="e2e-fake@example.invalid"
+tool_step "add fake SSH machine" "davinci_machine" \
+  "{\"op\":\"add\",\"host\":\"$fake_host\"}"
+require_success
+require_text '"saved":true'
+tool_step "list machines" "davinci_machine" '{"op":"list"}'
+require_success
+require_text "$fake_host"
+tool_step "remove fake SSH machine" "davinci_machine" \
+  "{\"op\":\"remove\",\"host\":\"$fake_host\"}"
+require_success
+require_text '"removed":true'
+tool_step "list machines after remove" "davinci_machine" '{"op":"list"}'
+require_success
+case "$response" in
+  *"$fake_host"*) fail "the fake machine entry was not removed" ;;
+esac
+
+if ssh -o BatchMode=yes -o ConnectTimeout=3 localhost true >/dev/null 2>&1; then
+  tool_step "connect localhost machine" "davinci_machine" \
+    '{"op":"connect","host":"localhost"}'
+  case "$response" in
+    *'"isError":true'* | *'"error":{"code"'*)
+      printf 'step    connect localhost                 SKIP (not allowed or unreachable)\n'
+      ;;
+    *)
+      machine_id=$(extract_string machine_id)
+      tool_step "disconnect localhost machine" "davinci_machine" \
+        "{\"op\":\"disconnect\",\"machine_id\":\"$machine_id\"}"
+      require_success
+      ;;
+  esac
+else
+  printf 'step    connect localhost                 SKIP (ssh BatchMode to localhost failed)\n'
+fi
+
+# Close everything the test made.
+i=1
+while [ "$i" -le "$pane_count" ]; do
+  close_pane=$(sed -n "${i}p" "$pane_ids_file")
+  tool_step "close created pane $i" "davinci_pane" "{\"op\":\"close\",\"pane\":\"$close_pane\"}"
+  require_success
+  i=$((i + 1))
+done
+
+tool_step "final state" "davinci_state" '{}'
+require_success
+while IFS= read -r id; do
+  case "$response" in
+    *"$id"*) fail "created pane $id still exists at the end" ;;
+  esac
+done <"$pane_ids_file"
+
+printf 'agent-e2e: PASS %d steps\n' "$step_count"
+exit 0

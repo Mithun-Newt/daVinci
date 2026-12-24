@@ -63,6 +63,54 @@ const Call = struct {
         };
     }
 
+    fn floatArg(self: *Call, name: []const u8) ?f64 {
+        const value = self.args.get(name) orelse return null;
+        return switch (value) {
+            .integer => |number| @floatFromInt(number),
+            .float => |number| number,
+            .number_string => |text| std.fmt.parseFloat(f64, text) catch null,
+            else => null,
+        };
+    }
+
+    fn hostArg(self: *Call) ?[]const u8 {
+        return self.stringArg("host") orelse self.stringArg("machine");
+    }
+
+    /// Best-effort mirror refresh after a direct daemon change, then wait for
+    /// the app's state to list the IDs we made. A missing app is not an error.
+    fn syncApp(self: *Call, expected_panes: []const []const u8, expected_tab: ?[]const u8, expected_window: ?[]const u8) void {
+        if (self.env.app == null) return;
+        const synced = self.appCall("app.sync", "{}") catch return;
+        self.env.allocator.free(synced);
+        if (expected_panes.len == 0 and expected_tab == null and expected_window == null) return;
+        var attempt: usize = 0;
+        while (attempt < 150) : (attempt += 1) {
+            if (self.stateHas(expected_panes, expected_tab, expected_window)) return;
+            sleepMs(10);
+        }
+    }
+
+    fn stateHas(self: *Call, expected_panes: []const []const u8, expected_tab: ?[]const u8, expected_window: ?[]const u8) bool {
+        const state_json = self.appCall("app.state", "{}") catch return false;
+        defer self.env.allocator.free(state_json);
+        if (expected_window) |wanted| {
+            if (!jsonContainsString(self.env.allocator, state_json, wanted)) return false;
+        }
+        if (expected_tab) |wanted| {
+            if (!jsonContainsString(self.env.allocator, state_json, wanted)) return false;
+        }
+        for (expected_panes) |pane| {
+            if (!jsonContainsString(self.env.allocator, state_json, pane)) return false;
+        }
+        return true;
+    }
+
+    fn appCallOptional(self: *Call, method: []const u8, params: []const u8) ?[]u8 {
+        if (self.env.app == null) return null;
+        return self.appCall(method, params) catch null;
+    }
+
     fn valueArg(self: *Call, name: []const u8) ?std.json.Value {
         return self.args.get(name);
     }
@@ -185,7 +233,16 @@ pub fn call(env: Env, tool: []const u8, arguments_json: []const u8) ToolResult {
     var state: Call = .{ .env = env, .args = args };
     const json = dispatch(&state, tool) catch |failure| {
         const code = state.last_code;
-        const text = if (state.last_message.len != 0) state.last_message else @errorName(failure);
+        var text = if (state.last_message.len != 0) state.last_message else @errorName(failure);
+        if (std.mem.eql(u8, code, "denied")) {
+            if (std.mem.eql(u8, text, "person_only")) {
+                text = "person_only: only the person can change this setting in Settings or config.toml";
+            } else if (std.mem.eql(u8, text, "needs_person")) {
+                text = "needs_person: this call needs the person to confirm it";
+            } else if (std.mem.eql(u8, text, "needs_grant")) {
+                text = "needs_grant: the person must allow this once for this pane";
+            }
+        }
         return failureResult(env.allocator, code, text);
     };
     return .{ .json = json, .is_error = false };
@@ -207,7 +264,279 @@ fn dispatch(state: *Call, tool: []const u8) ![]u8 {
     if (std.mem.eql(u8, tool, "davinci_worktree")) return toolWorktree(state);
     if (std.mem.eql(u8, tool, "davinci_find")) return toolFind(state);
     if (std.mem.eql(u8, tool, "davinci_image")) return toolImage(state);
+    if (std.mem.eql(u8, tool, "davinci_tab")) return toolTab(state);
+    if (std.mem.eql(u8, tool, "davinci_window")) return toolWindow(state);
+    if (std.mem.eql(u8, tool, "davinci_machine")) return toolMachine(state);
     return state.fail("unknown_tool", "no such tool");
+}
+
+fn jsonValueContainsString(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+    wanted: []const u8,
+) bool {
+    switch (value) {
+        .string => |text| return std.mem.eql(u8, text, wanted),
+        .array => |items| {
+            for (items.items) |item| {
+                if (jsonValueContainsString(allocator, item, wanted)) return true;
+            }
+            return false;
+        },
+        .object => |object| {
+            var iterator = object.iterator();
+            while (iterator.next()) |entry| {
+                if (jsonValueContainsString(allocator, entry.value_ptr.*, wanted)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+}
+
+fn jsonContainsString(allocator: std.mem.Allocator, json: []const u8, wanted: []const u8) bool {
+    const parsed = parseJson(allocator, json) catch return false;
+    defer parsed.deinit();
+    return jsonValueContainsString(allocator, parsed.value, wanted);
+}
+
+fn numberAsU64(value: std.json.Value) ?u64 {
+    return switch (value) {
+        .integer => |number| if (number >= 0) @as(u64, @intCast(number)) else null,
+        .float => |number| if (number >= 0) @as(u64, @intFromFloat(number)) else null,
+        .number_string => |text| std.fmt.parseInt(u64, text, 10) catch null,
+        else => null,
+    };
+}
+
+fn currentRevision(state: *Call, client: *connection.Client) !u64 {
+    const list_json = try state.daemonCall(client, .@"window.list", "{}");
+    defer state.env.allocator.free(list_json);
+    const parsed = parseJson(state.env.allocator, list_json) catch
+        return state.fail("error", "incomplete window list");
+    defer parsed.deinit();
+    const object = objectField(parsed.value) orelse
+        return state.fail("error", "incomplete window list");
+    const revision_value = object.get("revision") orelse
+        return state.fail("error", "incomplete window list");
+    return numberAsU64(revision_value) orelse state.fail("error", "incomplete window list");
+}
+
+const WindowLocation = struct {
+    window_id: []const u8,
+    tab_id: []const u8,
+    revision: u64,
+};
+
+fn locateWindow(
+    state: *Call,
+    client: *connection.Client,
+    arena: std.mem.Allocator,
+    wanted_window: ?[]const u8,
+    wanted_tab: ?[]const u8,
+    wanted_pane: ?[]const u8,
+) !?WindowLocation {
+    var offset: u32 = 0;
+    var first_window: ?[]const u8 = null;
+    while (true) {
+        const params = if (offset == 0)
+            try arena.dupe(u8, "{}")
+        else
+            try std.fmt.allocPrint(arena, "{{\"offset\":{d}}}", .{offset});
+        const list_json = try state.daemonCall(client, .@"window.list", params);
+        defer state.env.allocator.free(list_json);
+        const parsed = parseJson(state.env.allocator, list_json) catch
+            return state.fail("error", "incomplete window list");
+        defer parsed.deinit();
+        const root = objectField(parsed.value) orelse
+            return state.fail("error", "incomplete window list");
+        const revision = numberAsU64(root.get("revision") orelse return state.fail("error", "incomplete window list")) orelse
+            return state.fail("error", "incomplete window list");
+        const windows_value = root.get("windows") orelse return state.fail("error", "incomplete window list");
+        if (windows_value != .array) return state.fail("error", "incomplete window list");
+        for (windows_value.array.items) |window_value| {
+            const window = objectField(window_value) orelse continue;
+            const window_id = stringField(window, "window_id") orelse continue;
+            if (first_window == null) first_window = try arena.dupe(u8, window_id);
+            const tabs_value = window.get("tabs") orelse continue;
+            if (tabs_value != .array) continue;
+            if (wanted_window) |wanted| {
+                if (!std.mem.eql(u8, window_id, wanted)) continue;
+                if (wanted_tab == null and wanted_pane == null and tabs_value.array.items.len > 0) {
+                    const first_tab = tabs_value.array.items[0];
+                    if (objectField(first_tab)) |tab| {
+                        if (stringField(tab, "tab_id")) |tab_id| {
+                            return .{
+                                .window_id = try arena.dupe(u8, window_id),
+                                .tab_id = try arena.dupe(u8, tab_id),
+                                .revision = revision,
+                            };
+                        }
+                    }
+                }
+            }
+            for (tabs_value.array.items) |tab_value| {
+                const tab = objectField(tab_value) orelse continue;
+                const tab_id = stringField(tab, "tab_id") orelse continue;
+                var matches = wanted_window == null;
+                if (wanted_window) |wanted| matches = std.mem.eql(u8, window_id, wanted);
+                if (matches and wanted_tab != null) {
+                    matches = std.mem.eql(u8, tab_id, wanted_tab.?);
+                }
+                if (matches and wanted_pane != null) {
+                    matches = false;
+                    if (tab.get("panes")) |panes_value| {
+                        if (panes_value == .array) {
+                            for (panes_value.array.items) |pane_value| {
+                                if (objectField(pane_value)) |pane_obj| {
+                                    if (stringField(pane_obj, "pane_id")) |pane_id| {
+                                        if (std.mem.eql(u8, pane_id, wanted_pane.?)) matches = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (matches) {
+                    return .{
+                        .window_id = try arena.dupe(u8, window_id),
+                        .tab_id = try arena.dupe(u8, tab_id),
+                        .revision = revision,
+                    };
+                }
+            }
+            if (wanted_window) |wanted| {
+                if (std.mem.eql(u8, window_id, wanted)) {
+                    return .{
+                        .window_id = try arena.dupe(u8, window_id),
+                        .tab_id = try arena.dupe(u8, tab_idFromWindow(window) orelse ""),
+                        .revision = revision,
+                    };
+                }
+            }
+        }
+        const next = root.get("next_offset") orelse break;
+        offset = switch (next) {
+            .number_string => |text| std.fmt.parseInt(u32, text, 10) catch break,
+            else => break,
+        };
+    }
+    if (wanted_window == null and wanted_tab == null and wanted_pane == null) {
+        if (first_window) |window_id| {
+            const loc = (try locateWindow(state, client, arena, window_id, null, null)) orelse return null;
+            return loc;
+        }
+    }
+    return null;
+}
+
+fn tab_idFromWindow(window: std.json.ObjectMap) ?[]const u8 {
+    const tabs = window.get("tabs") orelse return null;
+    if (tabs != .array or tabs.array.items.len == 0) return null;
+    const tab = objectField(tabs.array.items[0]) orelse return null;
+    return stringField(tab, "tab_id");
+}
+
+fn splitOnePane(
+    state: *Call,
+    client: *connection.Client,
+    arena: std.mem.Allocator,
+    pane_id: []const u8,
+    direction: []const u8,
+    cwd: ?[]const u8,
+    revision: *u64,
+) ![]const u8 {
+    const NewPane = struct { cwd: ?[]const u8 = null };
+    const Params = struct { pane_id: []const u8, direction: []const u8, new_pane: ?NewPane = null };
+    const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
+        .pane_id = pane_id,
+        .direction = direction,
+        .new_pane = if (cwd != null) .{ .cwd = cwd } else null,
+    }, .{ .emit_null_optional_fields = false });
+    defer state.env.allocator.free(params);
+    const json = try state.daemonCall(client, .@"pane.split", params);
+    defer state.env.allocator.free(json);
+    const parsed = parseJson(state.env.allocator, json) catch
+        return state.fail("error", "the daemon returned an invalid split result");
+    defer parsed.deinit();
+    const object = objectField(parsed.value) orelse
+        return state.fail("error", "the daemon returned an invalid split result");
+    if (object.get("revision")) |value| {
+        revision.* = numberAsU64(value) orelse revision.*;
+    }
+    const created = stringField(object, "pane_id") orelse
+        return state.fail("error", "the daemon returned an invalid split result");
+    return arena.dupe(u8, created);
+}
+
+fn splitPanesTiled(
+    state: *Call,
+    client: *connection.Client,
+    arena: std.mem.Allocator,
+    anchor: []const u8,
+    count: u32,
+    direction: ?[]const u8,
+    cwd: ?[]const u8,
+    out_ids: *std.ArrayList([]const u8),
+    revision: *u64,
+) !void {
+    if (count == 0) return;
+    if (direction) |dir| {
+        var target: []const u8 = anchor;
+        var created: u32 = 0;
+        while (created < count) : (created += 1) {
+            const next = try splitOnePane(state, client, arena, target, dir, cwd, revision);
+            try out_ids.append(arena, next);
+            target = next;
+        }
+        return;
+    }
+    if (count == 1) {
+        const next = try splitOnePane(state, client, arena, anchor, "right", cwd, revision);
+        try out_ids.append(arena, next);
+        return;
+    }
+    const total = count + 1;
+    const columns: u32 = @intFromFloat(@ceil(@sqrt(@as(f64, @floatFromInt(total)))));
+    var columns_head: std.ArrayList([]const u8) = .empty;
+    try columns_head.append(arena, anchor);
+    while (columns_head.items.len < columns) {
+        const next = try splitOnePane(
+            state,
+            client,
+            arena,
+            columns_head.items[columns_head.items.len - 1],
+            "right",
+            cwd,
+            revision,
+        );
+        try out_ids.append(arena, next);
+        try columns_head.append(arena, next);
+    }
+    var remaining = total - @as(u32, @intCast(columns_head.items.len));
+    while (remaining > 0) {
+        const in_row = @min(columns, remaining);
+        var column: usize = 0;
+        while (column < in_row) : (column += 1) {
+            const next = try splitOnePane(
+                state,
+                client,
+                arena,
+                columns_head.items[column],
+                "down",
+                cwd,
+                revision,
+            );
+            try out_ids.append(arena, next);
+            columns_head.items[column] = next;
+        }
+        remaining -= in_row;
+    }
+}
+
+fn sendCommandTo(state: *Call, client: *connection.Client, pane_id: []const u8, command: []const u8) !void {
+    try state.sendText(client, pane_id, command);
+    try state.sendEnter(client, pane_id);
 }
 
 fn toolState(state: *Call) ![]u8 {
@@ -378,91 +707,306 @@ fn toolPaneOp(state: *Call, op: []const u8) ![]u8 {
     if (std.mem.eql(u8, op, "undo")) {
         var client = try state.daemon();
         defer client.deinit();
-        return state.daemonCall(&client, .@"pane.undo", "{}");
+        const json = try state.daemonCall(&client, .@"pane.undo", "{}");
+        state.syncApp(&.{}, null, null);
+        return json;
     }
     if (std.mem.eql(u8, op, "new")) {
+        if (state.hostArg()) |host| {
+            const Params = struct {
+                host: []const u8,
+                kind: []const u8 = "window",
+                count: ?u32 = null,
+                direction: ?[]const u8 = null,
+                cwd: ?[]const u8 = null,
+                command: ?[]const u8 = null,
+                title: ?[]const u8 = null,
+            };
+            const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
+                .host = host,
+                .count = state.intArg("count"),
+                .direction = state.stringArg("direction"),
+                .cwd = state.stringArg("cwd"),
+                .command = state.stringArg("command"),
+                .title = state.stringArg("title"),
+            }, .{ .emit_null_optional_fields = false });
+            defer state.env.allocator.free(params);
+            return state.appCall("machine.open", params);
+        }
         var client = try state.daemon();
         defer client.deinit();
-        const NewPane = struct { cwd: ?[]const u8 = null };
-        const Params = struct { title: ?[]const u8 = null, pane: ?NewPane = null };
+        var arena_state = std.heap.ArenaAllocator.init(state.env.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        const count = state.intArg("count") orelse 1;
+        if (count == 0 or count > 64) return state.fail("invalid_params", "count must be from 1 through 64");
+        const direction = state.stringArg("direction");
+        if (direction) |value| {
+            if (agents.Direction.fromText(value) == null) {
+                return state.fail("invalid_params", "direction must be left, right, up or down");
+            }
+        }
         const cwd = state.stringArg("cwd");
-        const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
-            .title = state.stringArg("title"),
-            .pane = if (cwd != null) .{ .cwd = cwd } else null,
-        }, .{ .emit_null_optional_fields = false });
-        defer state.env.allocator.free(params);
-        const json = try state.daemonCall(&client, .@"window.create", params);
-        if (state.stringArg("command")) |command| {
-            const parsed = try parseJson(state.env.allocator, json);
-            defer parsed.deinit();
-            if (objectField(parsed.value)) |object| {
-                if (stringField(object, "pane_id")) |pane_id| {
-                    try state.sendText(&client, pane_id, command);
-                    try state.sendEnter(&client, pane_id);
+        var window_id: []const u8 = undefined;
+        var tab_id: []const u8 = undefined;
+        var first_pane: []const u8 = undefined;
+        var revision: u64 = 0;
+        var made_with_app = false;
+        if (state.env.app != null) {
+            const win_json = state.appCall("window.new", "{}") catch null;
+            if (win_json) |win_json_owned| {
+                defer state.env.allocator.free(win_json_owned);
+                const win_parsed = parseJson(state.env.allocator, win_json_owned) catch null;
+                if (win_parsed) |parsed_win| {
+                    defer parsed_win.deinit();
+                    if (objectField(parsed_win.value)) |win_obj| {
+                        if (stringField(win_obj, "window_id")) |wid| {
+                            if (stringField(win_obj, "tab_id")) |tid| {
+                                if (stringField(win_obj, "pane_id")) |pid| {
+                                    window_id = try a.dupe(u8, wid);
+                                    tab_id = try a.dupe(u8, tid);
+                                    first_pane = try a.dupe(u8, pid);
+                                    made_with_app = true;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        return json;
+        if (!made_with_app) {
+            const NewPane = struct { cwd: ?[]const u8 = null };
+            const Params = struct { title: ?[]const u8 = null, tab_title: ?[]const u8 = null, pane: ?NewPane = null };
+            const params = try std.json.Stringify.valueAlloc(a, Params{
+                .title = state.stringArg("title"),
+                .tab_title = state.stringArg("tab_title"),
+                .pane = if (cwd != null) .{ .cwd = cwd } else null,
+            }, .{ .emit_null_optional_fields = false });
+            const json = try state.daemonCall(&client, .@"window.create", params);
+            defer state.env.allocator.free(json);
+            const parsed = parseJson(state.env.allocator, json) catch
+                return state.fail("error", "the daemon returned an invalid window result");
+            defer parsed.deinit();
+            const object = objectField(parsed.value) orelse
+                return state.fail("error", "the daemon returned an invalid window result");
+            window_id = try a.dupe(u8, stringField(object, "window_id") orelse
+                return state.fail("error", "the daemon returned an invalid window result"));
+            tab_id = try a.dupe(u8, stringField(object, "tab_id") orelse
+                return state.fail("error", "the daemon returned an invalid window result"));
+            first_pane = try a.dupe(u8, stringField(object, "pane_id") orelse
+                return state.fail("error", "the daemon returned an invalid window result"));
+            revision = if (object.get("revision")) |value| numberAsU64(value) orelse 0 else 0;
+        }
+        var created: std.ArrayList([]const u8) = .empty;
+        try created.append(a, first_pane);
+        if (count > 1) {
+            try splitPanesTiled(state, &client, a, first_pane, count - 1, direction, cwd, &created, &revision);
+        }
+        if (state.stringArg("command")) |command| {
+            for (created.items) |pane| try sendCommandTo(state, &client, pane, command);
+        }
+        state.syncApp(created.items, tab_id, window_id);
+        const Out = struct {
+            window_id: []const u8,
+            tab_id: []const u8,
+            pane_id: []const u8,
+            pane_ids: []const []const u8,
+            revision: u64,
+        };
+        return std.json.Stringify.valueAlloc(state.env.allocator, Out{
+            .window_id = window_id,
+            .tab_id = tab_id,
+            .pane_id = first_pane,
+            .pane_ids = created.items,
+            .revision = revision,
+        }, .{});
     }
     if (std.mem.eql(u8, op, "split")) {
+        if (state.hostArg()) |host| {
+            const Params = struct {
+                host: []const u8,
+                kind: []const u8 = "pane",
+                count: ?u32 = null,
+                direction: ?[]const u8 = null,
+                cwd: ?[]const u8 = null,
+                command: ?[]const u8 = null,
+                pane: ?[]const u8 = null,
+            };
+            const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
+                .host = host,
+                .count = state.intArg("count"),
+                .direction = state.stringArg("direction"),
+                .cwd = state.stringArg("cwd"),
+                .command = state.stringArg("command"),
+                .pane = state.stringArg("pane"),
+            }, .{ .emit_null_optional_fields = false });
+            defer state.env.allocator.free(params);
+            return state.appCall("machine.open", params);
+        }
         var client = try state.daemon();
         defer client.deinit();
+        var arena_state = std.heap.ArenaAllocator.init(state.env.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
         const pane_id = try state.resolvePane(&client, state.stringArg("pane"));
         defer state.env.allocator.free(pane_id);
-        const direction = state.stringArg("direction") orelse "right";
-        if (agents.Direction.fromText(direction) == null) return state.fail("invalid_params", "direction must be left, right, up or down");
-        const NewPane = struct { cwd: ?[]const u8 = null };
-        const Params = struct { pane_id: []const u8, direction: []const u8, new_pane: ?NewPane = null };
-        const cwd = state.stringArg("cwd");
-        const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
-            .pane_id = pane_id,
-            .direction = direction,
-            .new_pane = if (cwd != null) .{ .cwd = cwd } else null,
-        }, .{ .emit_null_optional_fields = false });
-        defer state.env.allocator.free(params);
-        const json = try state.daemonCall(&client, .@"pane.split", params);
-        if (state.stringArg("command")) |command| {
-            const parsed = try parseJson(state.env.allocator, json);
-            defer parsed.deinit();
-            if (objectField(parsed.value)) |object| {
-                if (stringField(object, "pane_id")) |new_pane| {
-                    try state.sendText(&client, new_pane, command);
-                    try state.sendEnter(&client, new_pane);
-                }
+        const count = state.intArg("count") orelse 1;
+        if (count == 0 or count > 64) return state.fail("invalid_params", "count must be from 1 through 64");
+        const direction = state.stringArg("direction");
+        if (direction) |value| {
+            if (agents.Direction.fromText(value) == null) {
+                return state.fail("invalid_params", "direction must be left, right, up or down");
             }
         }
-        return json;
+        const ratio = state.floatArg("ratio");
+        if (ratio) |value| {
+            if (!(value > 0 and value < 1)) return state.fail("invalid_params", "ratio must be between 0 and 1");
+            if (state.env.app == null) return state.fail("app_not_running", "a split ratio needs the app");
+        }
+        const cwd = state.stringArg("cwd");
+        var revision: u64 = 0;
+        var created: std.ArrayList([]const u8) = .empty;
+        try splitPanesTiled(state, &client, a, pane_id, count, direction, cwd, &created, &revision);
+        if (state.stringArg("command")) |command| {
+            for (created.items) |pane| try sendCommandTo(state, &client, pane, command);
+        }
+        if (ratio) |value| {
+            const first = created.items[0];
+            const Resize = struct { pane: []const u8, ratio: f64 };
+            const resize_params = try std.json.Stringify.valueAlloc(state.env.allocator, Resize{
+                .pane = first,
+                .ratio = value,
+            }, .{});
+            defer state.env.allocator.free(resize_params);
+            const resized = try state.appCall("pane.resize", resize_params);
+            state.env.allocator.free(resized);
+        }
+        state.syncApp(created.items, null, null);
+        const Out = struct {
+            pane_id: []const u8,
+            pane_ids: []const []const u8,
+            revision: u64,
+        };
+        return std.json.Stringify.valueAlloc(state.env.allocator, Out{
+            .pane_id = created.items[0],
+            .pane_ids = created.items,
+            .revision = revision,
+        }, .{});
     }
     if (std.mem.eql(u8, op, "close")) {
         var client = try state.daemon();
         defer client.deinit();
         const pane_id = try state.resolvePane(&client, state.stringArg("pane"));
         defer state.env.allocator.free(pane_id);
-        const list_json = try state.daemonCall(&client, .@"window.list", "{}");
-        defer state.env.allocator.free(list_json);
-        const parsed = try parseJson(state.env.allocator, list_json);
-        defer parsed.deinit();
-        const object = objectField(parsed.value) orelse return state.fail("error", "incomplete window list");
-        const revision_value = object.get("revision") orelse return state.fail("error", "incomplete window list");
-        const revision = switch (revision_value) {
-            .number_string => |text| std.fmt.parseInt(u64, text, 10) catch return state.fail("error", "incomplete window list"),
-            .integer => |number| if (number >= 0) @as(u64, @intCast(number)) else return state.fail("error", "incomplete window list"),
-            else => return state.fail("error", "incomplete window list"),
-        };
+        const revision = try currentRevision(state, &client);
         const params = try std.fmt.allocPrint(state.env.allocator, "{{\"pane_id\":\"{s}\",\"expected_revision\":{d}}}", .{ pane_id, revision });
         defer state.env.allocator.free(params);
-        return state.daemonCall(&client, .@"pane.close", params);
+        const json = try state.daemonCall(&client, .@"pane.close", params);
+        state.syncApp(&.{}, null, null);
+        return json;
     }
     if (std.mem.eql(u8, op, "focus")) {
         var client = try state.daemon();
         defer client.deinit();
         const pane_id = try state.resolvePane(&client, state.stringArg("pane"));
         defer state.env.allocator.free(pane_id);
+        const app_params = try std.fmt.allocPrint(state.env.allocator, "{{\"pane\":\"{s}\"}}", .{pane_id});
+        if (state.appCallOptional("pane.focus", app_params)) |json| {
+            state.env.allocator.free(app_params);
+            return json;
+        }
+        state.env.allocator.free(app_params);
         const params = try std.fmt.allocPrint(state.env.allocator, "{{\"pane_id\":\"{s}\"}}", .{pane_id});
         defer state.env.allocator.free(params);
         return state.daemonCall(&client, .@"pane.focus", params);
     }
-    return state.fail("invalid_params", "op must be new, split, close, focus or undo");
+    if (std.mem.eql(u8, op, "resize")) {
+        var client = try state.daemon();
+        defer client.deinit();
+        const pane_id = try state.resolvePane(&client, state.stringArg("pane"));
+        defer state.env.allocator.free(pane_id);
+        var map: std.json.ObjectMap = .empty;
+        defer map.deinit(state.env.allocator);
+        try map.put(state.env.allocator, "pane", .{ .string = pane_id });
+        if (state.floatArg("ratio")) |ratio| {
+            try map.put(state.env.allocator, "ratio", .{ .float = ratio });
+        }
+        if (state.stringArg("direction")) |direction| {
+            if (agents.Direction.fromText(direction) == null) {
+                return state.fail("invalid_params", "direction must be left, right, up or down");
+            }
+            try map.put(state.env.allocator, "direction", .{ .string = direction });
+        }
+        if (state.floatArg("amount")) |amount| {
+            try map.put(state.env.allocator, "amount", .{ .float = amount });
+        }
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+        defer state.env.allocator.free(params);
+        return state.appCall("pane.resize", params);
+    }
+    if (std.mem.eql(u8, op, "zoom") or std.mem.eql(u8, op, "equalize")) {
+        var map: std.json.ObjectMap = .empty;
+        defer map.deinit(state.env.allocator);
+        if (state.stringArg("pane")) |pane| {
+            const resolved = if (state.env.app != null) blk: {
+                var client = try state.daemon();
+                defer client.deinit();
+                break :blk try state.resolvePane(&client, pane);
+            } else try state.env.allocator.dupe(u8, pane);
+            defer state.env.allocator.free(resolved);
+            try map.put(state.env.allocator, "pane", .{ .string = resolved });
+        }
+        if (std.mem.eql(u8, op, "zoom")) {
+            if (state.boolArg("zoomed")) |flag| {
+                try map.put(state.env.allocator, "zoomed", .{ .bool = flag });
+            }
+        }
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+        defer state.env.allocator.free(params);
+        return state.appCall(if (std.mem.eql(u8, op, "zoom")) "pane.zoom" else "pane.equalize", params);
+    }
+    if (std.mem.eql(u8, op, "swap") or std.mem.eql(u8, op, "move")) {
+        var client = try state.daemon();
+        defer client.deinit();
+        const pane_id = try state.resolvePane(&client, state.stringArg("pane"));
+        defer state.env.allocator.free(pane_id);
+        const other_name = if (std.mem.eql(u8, op, "swap")) "other" else "beside";
+        const other_raw = state.stringArg(other_name) orelse return state.fail("invalid_params", "davinci_pane needs the second pane");
+        const other = try state.resolvePane(&client, other_raw);
+        defer state.env.allocator.free(other);
+        var map: std.json.ObjectMap = .empty;
+        defer map.deinit(state.env.allocator);
+        try map.put(state.env.allocator, "pane", .{ .string = pane_id });
+        try map.put(state.env.allocator, other_name, .{ .string = other });
+        if (std.mem.eql(u8, op, "move")) {
+            const direction = state.stringArg("direction") orelse "right";
+            if (agents.Direction.fromText(direction) == null) {
+                return state.fail("invalid_params", "direction must be left, right, up or down");
+            }
+            try map.put(state.env.allocator, "direction", .{ .string = direction });
+        }
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+        defer state.env.allocator.free(params);
+        return state.appCall(if (std.mem.eql(u8, op, "swap")) "pane.swap" else "pane.move", params);
+    }
+    if (std.mem.eql(u8, op, "rename")) {
+        const title = state.stringArg("title") orelse state.stringArg("name") orelse
+            return state.fail("invalid_params", "davinci_pane rename needs a title");
+        var map: std.json.ObjectMap = .empty;
+        defer map.deinit(state.env.allocator);
+        if (state.stringArg("pane")) |pane| {
+            var client = try state.daemon();
+            defer client.deinit();
+            const resolved = try state.resolvePane(&client, pane);
+            defer state.env.allocator.free(resolved);
+            try map.put(state.env.allocator, "pane", .{ .string = resolved });
+        }
+        try map.put(state.env.allocator, "name", .{ .string = title });
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+        defer state.env.allocator.free(params);
+        return state.appCall("session.rename", params);
+    }
+    return state.fail("invalid_params", "op must be new, split, close, focus, resize, swap, move, zoom, equalize, rename or undo");
 }
 
 fn toolSend(state: *Call) ![]u8 {
@@ -561,7 +1105,7 @@ fn toolOpen(state: *Call) ![]u8 {
     const direction = state.stringArg("direction") orelse "right";
     if (agents.Direction.fromText(direction) == null) return state.fail("invalid_params", "direction must be left, right, up or down");
     const pane_prefix = state.stringArg("pane") orelse state.env.pane;
-    if (pane_prefix) |prefix| {
+    const json = if (pane_prefix) |prefix| blk: {
         const pane_id = try state.resolvePane(&client, prefix);
         defer state.env.allocator.free(pane_id);
         const NewPane = struct { kind: []const u8, url: []const u8 };
@@ -572,15 +1116,20 @@ fn toolOpen(state: *Call) ![]u8 {
             .new_pane = .{ .kind = "browser", .url = url },
         }, .{});
         defer state.env.allocator.free(params);
-        return state.daemonCall(&client, .@"pane.split", params);
-    }
-    const NewPane = struct { kind: []const u8, url: []const u8 };
-    const Params = struct { pane: NewPane };
-    const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
-        .pane = .{ .kind = "browser", .url = url },
-    }, .{});
-    defer state.env.allocator.free(params);
-    return state.daemonCall(&client, .@"window.create", params);
+        break :blk try state.daemonCall(&client, .@"pane.split", params);
+    } else blk: {
+        const NewPane = struct { kind: []const u8, url: []const u8 };
+        const Params = struct { pane: NewPane };
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
+            .pane = .{ .kind = "browser", .url = url },
+        }, .{});
+        defer state.env.allocator.free(params);
+        break :blk try state.daemonCall(&client, .@"window.create", params);
+    };
+    // Browser panes are not part of the terminal tab mirror; refresh the
+    // app without waiting for a terminal pane ID to appear.
+    state.syncApp(&.{}, null, null);
+    return json;
 }
 
 fn toolAgentSpawn(state: *Call) ![]u8 {
@@ -629,6 +1178,8 @@ fn toolAgentSpawn(state: *Call) ![]u8 {
         );
     };
     defer spawned.deinit(state.env.allocator);
+    var expected = [_][]const u8{spawned.pane_id};
+    state.syncApp(expected[0..], null, null);
 
     const Out = struct {
         pane_id: []const u8,
@@ -795,6 +1346,340 @@ fn toolImage(state: *Call) ![]u8 {
     return state.appCall("pane.image", params);
 }
 
+fn flattenTabs(state: *Call, source_json: []const u8) ![]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(state.env.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const parsed = parseJson(state.env.allocator, source_json) catch
+        return state.fail("error", "the state could not be read");
+    defer parsed.deinit();
+    const root = objectField(parsed.value) orelse
+        return state.fail("error", "the state could not be read");
+    const windows_value = root.get("windows") orelse
+        return state.fail("error", "the state could not be read");
+    if (windows_value != .array) return state.fail("error", "the state could not be read");
+    var tabs: std.json.Array = .init(a);
+    for (windows_value.array.items) |window_value| {
+        const window = objectField(window_value) orelse continue;
+        const window_id = stringField(window, "window_id") orelse "";
+        const tabs_value = window.get("tabs") orelse continue;
+        if (tabs_value != .array) continue;
+        for (tabs_value.array.items) |tab_value| {
+            const tab = objectField(tab_value) orelse continue;
+            var object: std.json.ObjectMap = .empty;
+            try object.put(a, "window_id", .{ .string = try a.dupe(u8, window_id) });
+            try object.put(a, "tab_id", .{ .string = try a.dupe(u8, stringField(tab, "tab_id") orelse "") });
+            try object.put(a, "title", .{ .string = try a.dupe(u8, stringField(tab, "title") orelse "") });
+            var pane_ids: std.json.Array = .init(a);
+            if (tab.get("panes")) |panes_value| {
+                if (panes_value == .array) {
+                    for (panes_value.array.items) |pane_value| {
+                        if (objectField(pane_value)) |pane| {
+                            if (stringField(pane, "pane_id")) |pane_id| {
+                                try pane_ids.append(.{ .string = try a.dupe(u8, pane_id) });
+                            }
+                        }
+                    }
+                }
+            }
+            try object.put(a, "pane_ids", .{ .array = pane_ids });
+            try tabs.append(.{ .object = object });
+        }
+    }
+    var result: std.json.ObjectMap = .empty;
+    try result.put(a, "tabs", .{ .array = tabs });
+    return std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = result }, .{});
+}
+
+fn toolTab(state: *Call) ![]u8 {
+    const op = state.stringArg("op") orelse return state.fail("invalid_params", "davinci_tab needs op");
+    if (std.mem.eql(u8, op, "list")) {
+        if (state.env.app != null) {
+            const source = try state.appCall("app.state", "{}");
+            defer state.env.allocator.free(source);
+            return flattenTabs(state, source);
+        }
+        var client = try state.daemon();
+        defer client.deinit();
+        const source = try state.daemonCall(&client, .@"window.list", "{}");
+        defer state.env.allocator.free(source);
+        return flattenTabs(state, source);
+    }
+    if (std.mem.eql(u8, op, "new")) {
+        if (state.hostArg()) |host| {
+            const Params = struct {
+                host: []const u8,
+                kind: []const u8 = "tab",
+                count: ?u32 = null,
+                direction: ?[]const u8 = null,
+                cwd: ?[]const u8 = null,
+                command: ?[]const u8 = null,
+                title: ?[]const u8 = null,
+            };
+            const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
+                .host = host,
+                .count = state.intArg("count"),
+                .direction = state.stringArg("direction"),
+                .cwd = state.stringArg("cwd"),
+                .command = state.stringArg("command"),
+                .title = state.stringArg("title"),
+            }, .{ .emit_null_optional_fields = false });
+            defer state.env.allocator.free(params);
+            return state.appCall("machine.open", params);
+        }
+        var client = try state.daemon();
+        defer client.deinit();
+        var arena_state = std.heap.ArenaAllocator.init(state.env.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        var window_id: []const u8 = undefined;
+        if (state.stringArg("window_id")) |given| {
+            window_id = try a.dupe(u8, given);
+        } else if (try locateWindow(state, &client, a, null, null, state.stringArg("pane"))) |location| {
+            window_id = location.window_id;
+        } else if (try locateWindow(state, &client, a, null, null, null)) |location| {
+            window_id = location.window_id;
+        } else {
+            return state.fail("not_found", "no window to add a tab to");
+        }
+        const count = state.intArg("count") orelse 1;
+        if (count == 0 or count > 64) return state.fail("invalid_params", "count must be from 1 through 64");
+        const direction = state.stringArg("direction");
+        if (direction) |value| {
+            if (agents.Direction.fromText(value) == null) {
+                return state.fail("invalid_params", "direction must be left, right, up or down");
+            }
+        }
+        const cwd = state.stringArg("cwd");
+        const NewPane = struct { cwd: ?[]const u8 = null };
+        const Params = struct {
+            window_id: []const u8,
+            index: ?u32 = null,
+            title: ?[]const u8 = null,
+            new_pane: ?NewPane = null,
+        };
+        const params = try std.json.Stringify.valueAlloc(a, Params{
+            .window_id = window_id,
+            .index = state.intArg("index"),
+            .title = state.stringArg("title"),
+            .new_pane = if (cwd != null) .{ .cwd = cwd } else null,
+        }, .{ .emit_null_optional_fields = false });
+        const json = try state.daemonCall(&client, .@"tab.create", params);
+        defer state.env.allocator.free(json);
+        const parsed = parseJson(state.env.allocator, json) catch
+            return state.fail("error", "the daemon returned an invalid tab result");
+        defer parsed.deinit();
+        const object = objectField(parsed.value) orelse
+            return state.fail("error", "the daemon returned an invalid tab result");
+        const tab_id = try a.dupe(u8, stringField(object, "tab_id") orelse
+            return state.fail("error", "the daemon returned an invalid tab result"));
+        const first_pane = try a.dupe(u8, stringField(object, "pane_id") orelse
+            return state.fail("error", "the daemon returned an invalid tab result"));
+        var revision: u64 = if (object.get("revision")) |value| numberAsU64(value) orelse 0 else 0;
+        var created: std.ArrayList([]const u8) = .empty;
+        try created.append(a, first_pane);
+        if (count > 1) {
+            try splitPanesTiled(state, &client, a, first_pane, count - 1, direction, cwd, &created, &revision);
+        }
+        if (state.stringArg("command")) |command| {
+            for (created.items) |pane| try sendCommandTo(state, &client, pane, command);
+        }
+        state.syncApp(created.items, tab_id, window_id);
+        const Out = struct {
+            tab_id: []const u8,
+            pane_id: []const u8,
+            pane_ids: []const []const u8,
+            window_id: []const u8,
+            revision: u64,
+        };
+        return std.json.Stringify.valueAlloc(state.env.allocator, Out{
+            .tab_id = tab_id,
+            .pane_id = first_pane,
+            .pane_ids = created.items,
+            .window_id = window_id,
+            .revision = revision,
+        }, .{});
+    }
+    if (std.mem.eql(u8, op, "close")) {
+        if (state.env.app != null) {
+            var map: std.json.ObjectMap = .empty;
+            defer map.deinit(state.env.allocator);
+            if (state.stringArg("tab_id")) |tab_id| {
+                try map.put(state.env.allocator, "tab_id", .{ .string = tab_id });
+            } else if (state.stringArg("pane")) |pane| {
+                var client = try state.daemon();
+                defer client.deinit();
+                const resolved = try state.resolvePane(&client, pane);
+                defer state.env.allocator.free(resolved);
+                try map.put(state.env.allocator, "pane", .{ .string = resolved });
+            } else {
+                return state.fail("invalid_params", "davinci_tab close needs tab_id or pane");
+            }
+            const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+            defer state.env.allocator.free(params);
+            return state.appCall("tab.close", params);
+        }
+        var client = try state.daemon();
+        defer client.deinit();
+        var arena_state = std.heap.ArenaAllocator.init(state.env.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        const pane_resolved: ?[]const u8 = if (state.stringArg("pane")) |pane| blk: {
+            const resolved = try state.resolvePane(&client, pane);
+            defer state.env.allocator.free(resolved);
+            break :blk try a.dupe(u8, resolved);
+        } else null;
+        const location = (try locateWindow(
+            state,
+            &client,
+            a,
+            null,
+            state.stringArg("tab_id"),
+            pane_resolved,
+        )) orelse return state.fail("not_found", "no such tab");
+        const revision = try currentRevision(state, &client);
+        const params = try std.fmt.allocPrint(state.env.allocator, "{{\"tab_id\":\"{s}\",\"expected_revision\":{d}}}", .{ location.tab_id, revision });
+        defer state.env.allocator.free(params);
+        const json = try state.daemonCall(&client, .@"tab.close", params);
+        state.syncApp(&.{}, null, null);
+        return json;
+    }
+    if (std.mem.eql(u8, op, "rename") or std.mem.eql(u8, op, "select")) {
+        var map: std.json.ObjectMap = .empty;
+        defer map.deinit(state.env.allocator);
+        if (state.stringArg("tab_id")) |tab_id| {
+            try map.put(state.env.allocator, "tab_id", .{ .string = tab_id });
+        } else if (state.stringArg("pane")) |pane| {
+            var client = try state.daemon();
+            defer client.deinit();
+            const resolved = try state.resolvePane(&client, pane);
+            defer state.env.allocator.free(resolved);
+            try map.put(state.env.allocator, "pane", .{ .string = resolved });
+        } else {
+            return state.fail("invalid_params", "davinci_tab needs tab_id or pane");
+        }
+        if (std.mem.eql(u8, op, "rename")) {
+            const name = state.stringArg("name") orelse state.stringArg("title") orelse
+                return state.fail("invalid_params", "davinci_tab rename needs a name");
+            try map.put(state.env.allocator, "name", .{ .string = name });
+        }
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+        defer state.env.allocator.free(params);
+        return state.appCall(if (std.mem.eql(u8, op, "rename")) "session.rename" else "session.select", params);
+    }
+    if (std.mem.eql(u8, op, "move")) {
+        var client = try state.daemon();
+        defer client.deinit();
+        var arena_state = std.heap.ArenaAllocator.init(state.env.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        const tab_id = state.stringArg("tab_id") orelse return state.fail("invalid_params", "davinci_tab move needs tab_id");
+        const index = state.intArg("index") orelse return state.fail("invalid_params", "davinci_tab move needs index");
+        const location = (try locateWindow(state, &client, a, null, tab_id, null)) orelse
+            return state.fail("not_found", "no such tab");
+        const target_window = state.stringArg("window_id") orelse location.window_id;
+        const revision = try currentRevision(state, &client);
+        const params = try std.fmt.allocPrint(state.env.allocator, "{{\"tab_id\":\"{s}\",\"window_id\":\"{s}\",\"index\":{d},\"expected_revision\":{d}}}", .{ tab_id, target_window, index, revision });
+        defer state.env.allocator.free(params);
+        const json = try state.daemonCall(&client, .@"tab.move", params);
+        state.syncApp(&.{}, null, null);
+        return json;
+    }
+    return state.fail("invalid_params", "op must be new, close, rename, select, move or list");
+}
+
+fn toolWindow(state: *Call) ![]u8 {
+    const op = state.stringArg("op") orelse return state.fail("invalid_params", "davinci_window needs op");
+    if (std.mem.eql(u8, op, "list")) return state.appCall("app.state", "{}");
+    if (std.mem.eql(u8, op, "new")) {
+        const Params = struct { title: ?[]const u8 = null };
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, Params{
+            .title = state.stringArg("title"),
+        }, .{ .emit_null_optional_fields = false });
+        defer state.env.allocator.free(params);
+        return state.appCall("window.new", params);
+    }
+    if (std.mem.eql(u8, op, "close") or std.mem.eql(u8, op, "select") or std.mem.eql(u8, op, "rename")) {
+        var map: std.json.ObjectMap = .empty;
+        defer map.deinit(state.env.allocator);
+        if (state.stringArg("window_id")) |window_id| {
+            try map.put(state.env.allocator, "window_id", .{ .string = window_id });
+        }
+        if (std.mem.eql(u8, op, "rename")) {
+            const title = state.stringArg("title") orelse state.stringArg("name") orelse
+                return state.fail("invalid_params", "davinci_window rename needs a title");
+            try map.put(state.env.allocator, "title", .{ .string = title });
+        }
+        const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+        defer state.env.allocator.free(params);
+        const method = if (std.mem.eql(u8, op, "close"))
+            "window.close"
+        else if (std.mem.eql(u8, op, "select"))
+            "window.select"
+        else
+            "window.rename";
+        return state.appCall(method, params);
+    }
+    return state.fail("invalid_params", "op must be new, close, rename, select or list");
+}
+
+fn toolMachine(state: *Call) ![]u8 {
+    const op = state.stringArg("op") orelse return state.fail("invalid_params", "davinci_machine needs op");
+    if (std.mem.eql(u8, op, "list")) return state.appCall("machine.list", "{}");
+    var map: std.json.ObjectMap = .empty;
+    defer map.deinit(state.env.allocator);
+    if (std.mem.eql(u8, op, "add")) {
+        inline for (.{ "host", "address", "user", "port", "identity" }) |field| {
+            if (state.stringArg(field)) |value| {
+                try map.put(state.env.allocator, field, .{ .string = value });
+            }
+        }
+        if (map.count() == 0) return state.fail("invalid_params", "machine add needs a host or address");
+    } else if (std.mem.eql(u8, op, "remove")) {
+        const host = state.stringArg("host") orelse return state.fail("invalid_params", "machine remove needs a host");
+        try map.put(state.env.allocator, "host", .{ .string = host });
+    } else if (std.mem.eql(u8, op, "connect") or std.mem.eql(u8, op, "disconnect")) {
+        if (state.stringArg("host")) |host| {
+            try map.put(state.env.allocator, "host", .{ .string = host });
+        } else if (state.stringArg("machine_id")) |id| {
+            try map.put(state.env.allocator, "machine_id", .{ .string = id });
+        } else {
+            return state.fail("invalid_params", "machine needs a host or machine_id");
+        }
+    } else if (std.mem.eql(u8, op, "open")) {
+        if (state.stringArg("host")) |host| {
+            try map.put(state.env.allocator, "host", .{ .string = host });
+        } else if (state.stringArg("machine_id")) |id| {
+            try map.put(state.env.allocator, "machine_id", .{ .string = id });
+        } else {
+            return state.fail("invalid_params", "machine open needs a host or machine_id");
+        }
+        inline for (.{ "kind", "direction", "cwd", "command", "title", "pane" }) |field| {
+            if (state.stringArg(field)) |value| {
+                try map.put(state.env.allocator, field, .{ .string = value });
+            }
+        }
+        if (state.intArg("count")) |count| {
+            try map.put(state.env.allocator, "count", .{ .integer = count });
+        }
+    } else {
+        return state.fail("invalid_params", "op must be list, add, remove, connect, disconnect or open");
+    }
+    const params = try std.json.Stringify.valueAlloc(state.env.allocator, std.json.Value{ .object = map }, .{});
+    defer state.env.allocator.free(params);
+    const method = if (std.mem.eql(u8, op, "add"))
+        "machine.add"
+    else if (std.mem.eql(u8, op, "remove"))
+        "machine.remove"
+    else if (std.mem.eql(u8, op, "connect"))
+        "machine.connect"
+    else if (std.mem.eql(u8, op, "disconnect"))
+        "machine.disconnect"
+    else
+        "machine.open";
+    return state.appCall(method, params);
+}
+
 fn nowMs() u64 {
     var time: std.c.timespec = undefined;
     if (std.c.clock_gettime(.MONOTONIC, &time) != 0) return 0;
@@ -861,7 +1746,13 @@ const direction_values = enumFromZig(agents.Direction);
 const source_values = [_][]const u8{ "screen", "history" };
 const wait_kind_values = [_][]const u8{ "prompt", "text", "exit", "quiet" };
 const settings_op_values = [_][]const u8{ "schema", "get", "set", "undo" };
-const pane_op_values = [_][]const u8{ "new", "split", "close", "focus", "undo" };
+const pane_op_values = [_][]const u8{
+    "new", "split", "close", "focus", "resize", "swap", "move", "zoom", "equalize", "rename", "undo",
+};
+const tab_op_values = [_][]const u8{ "new", "close", "rename", "select", "move", "list" };
+const window_op_values = [_][]const u8{ "new", "close", "rename", "select", "list" };
+const machine_op_values = [_][]const u8{ "list", "add", "remove", "connect", "disconnect", "open" };
+const machine_kind_values = [_][]const u8{ "window", "tab", "pane" };
 const worktree_op_values = [_][]const u8{ "add", "list", "remove" };
 
 fn anyValue(a: std.mem.Allocator, description: []const u8) !std.json.Value {
@@ -895,13 +1786,21 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
 
     {
         var props = Props.init(a);
-        try list.append(a, .{ .name = "davinci_state", .description = "The window tree, panes, programs, focus and UI state", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_state",
+            .description = "daVinci: windows, tabs, sessions, panes, programs, focus, UI state and machines",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
         try props.add("group", try typeValue(a, "string", "Filter by action group"), false);
         try props.add("query", try typeValue(a, "string", "Filter by text"), false);
-        try list.append(a, .{ .name = "davinci_actions", .description = "List actions, with whether each can run now", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_actions",
+            .description = "daVinci: list every menu action with its parameters schema and whether it can run now",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
@@ -911,8 +1810,12 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
             try props.add("action", try typeValue(a, "string", "Action ID"), true);
         }
         try props.add("pane", try typeValue(a, "string", "Target pane ID or prefix"), false);
-        try props.add("params", try anyValue(a, "Action parameters"), false);
-        try list.append(a, .{ .name = "davinci_do", .description = "Run an action exactly as its menu item does", .schema = try props.finish() });
+        try props.add("params", try anyValue(a, "Action parameters object matching the action's schema"), false);
+        try list.append(a, .{
+            .name = "davinci_do",
+            .description = "daVinci: run any menu action (pane, split, tab, window, session, setting, find, zoom, font)",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
@@ -923,17 +1826,34 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
             try props.add("key", try typeValue(a, "string", "Setting key"), false);
         }
         try props.add("value", try anyValue(a, "Value to set"), false);
-        try list.append(a, .{ .name = "davinci_settings", .description = "Settings as data: schema, get, set or undo", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_settings",
+            .description = "daVinci: get, set or undo any setting; person-only settings are refused",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
         try props.add("op", try enumValue(a, "Operation", &pane_op_values), true);
         try props.add("pane", try typeValue(a, "string", "Target pane ID or prefix (default: your own pane)"), false);
         try props.add("direction", try enumValue(a, "Split direction", &direction_values), false);
+        try props.add("ratio", try typeValue(a, "number", "Split ratio from 0.05 through 0.95"), false);
+        try props.add("amount", try typeValue(a, "number", "Resize step, default 0.05"), false);
+        try props.add("count", try typeValue(a, "integer", "Create many panes in one call, tiled"), false);
         try props.add("cwd", try typeValue(a, "string", "Working directory for the new pane"), false);
         try props.add("command", try typeValue(a, "string", "Command to run in the new pane"), false);
-        try props.add("title", try typeValue(a, "string", "Window or tab title"), false);
-        try list.append(a, .{ .name = "davinci_pane", .description = "The pane model: new, split, close, focus or undo", .schema = try props.finish() });
+        try props.add("title", try typeValue(a, "string", "Title for a window or session"), false);
+        try props.add("name", try typeValue(a, "string", "Session name when renaming"), false);
+        try props.add("other", try typeValue(a, "string", "Second pane for swap"), false);
+        try props.add("beside", try typeValue(a, "string", "Target pane for move"), false);
+        try props.add("zoomed", try typeValue(a, "boolean", "Zoom on or off"), false);
+        try props.add("host", try typeValue(a, "string", "SSH host of a machine, for new or split"), false);
+        try props.add("machine", try typeValue(a, "string", "SSH host or machine, same as host"), false);
+        try list.append(a, .{
+            .name = "davinci_pane",
+            .description = "daVinci: create, split, close, focus, resize, swap, move, zoom, equalize or rename panes",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
@@ -941,14 +1861,22 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
         try props.add("text", try typeValue(a, "string", "Literal text to send"), false);
         try props.add("key", try typeValue(a, "string", "Key spelling such as Enter or C-c"), false);
         try props.add("submit", try typeValue(a, "boolean", "Send Enter after the text"), false);
-        try list.append(a, .{ .name = "davinci_send", .description = "Terminal input; submit adds Enter", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_send",
+            .description = "daVinci: type text or a key into a pane; submit adds Enter",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
         try props.add("pane", try typeValue(a, "string", "Target pane ID or prefix"), true);
         try props.add("source", try enumValue(a, "Text source", &source_values), false);
         try props.add("limit", try typeValue(a, "integer", "Maximum bytes"), false);
-        try list.append(a, .{ .name = "davinci_read", .description = "Terminal text from the screen or history", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_read",
+            .description = "daVinci: read terminal text from a pane's screen or history",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
@@ -956,14 +1884,77 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
         try props.add("kind", try enumValue(a, "Condition to wait for", &wait_kind_values), true);
         try props.add("text", try typeValue(a, "string", "Text to wait for"), false);
         try props.add("timeout_ms", try typeValue(a, "integer", "Timeout in milliseconds"), false);
-        try list.append(a, .{ .name = "davinci_wait", .description = "Wait for a prompt, text, exit or quiet output", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_wait",
+            .description = "daVinci: wait for a pane prompt, text, exit or quiet output",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
         try props.add("url", try typeValue(a, "string", "URL to open"), true);
         try props.add("pane", try typeValue(a, "string", "Pane to open beside"), false);
         try props.add("direction", try enumValue(a, "Split direction", &direction_values), false);
-        try list.append(a, .{ .name = "davinci_open", .description = "Open a browser pane", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_open",
+            .description = "daVinci: open a browser pane on a URL",
+            .schema = try props.finish(),
+        });
+    }
+    {
+        var props = Props.init(a);
+        try props.add("op", try enumValue(a, "Operation", &tab_op_values), true);
+        try props.add("tab_id", try typeValue(a, "string", "Target tab or session ID"), false);
+        try props.add("pane", try typeValue(a, "string", "Pane whose tab or session to use"), false);
+        try props.add("window_id", try typeValue(a, "string", "Target window ID"), false);
+        try props.add("index", try typeValue(a, "integer", "Tab position for new or move"), false);
+        try props.add("title", try typeValue(a, "string", "Tab title for new"), false);
+        try props.add("name", try typeValue(a, "string", "One lowercase word new session name"), false);
+        try props.add("cwd", try typeValue(a, "string", "Working directory for the new tab"), false);
+        try props.add("command", try typeValue(a, "string", "Command to run in the new tab"), false);
+        try props.add("count", try typeValue(a, "integer", "Create several panes in the new tab"), false);
+        try props.add("direction", try enumValue(a, "Split direction", &direction_values), false);
+        try props.add("host", try typeValue(a, "string", "SSH host of a machine"), false);
+        try props.add("machine", try typeValue(a, "string", "SSH host or machine, same as host"), false);
+        try list.append(a, .{
+            .name = "davinci_tab",
+            .description = "daVinci: tabs and sessions - new, close, rename, select, move or list sessions",
+            .schema = try props.finish(),
+        });
+    }
+    {
+        var props = Props.init(a);
+        try props.add("op", try enumValue(a, "Operation", &window_op_values), true);
+        try props.add("window_id", try typeValue(a, "string", "Target window ID"), false);
+        try props.add("title", try typeValue(a, "string", "Window or session title"), false);
+        try props.add("name", try typeValue(a, "string", "Window or session title"), false);
+        try list.append(a, .{
+            .name = "davinci_window",
+            .description = "daVinci: windows - new, close, rename, select or list windows",
+            .schema = try props.finish(),
+        });
+    }
+    {
+        var props = Props.init(a);
+        try props.add("op", try enumValue(a, "Operation", &machine_op_values), true);
+        try props.add("host", try typeValue(a, "string", "SSH host such as user@host"), false);
+        try props.add("machine_id", try typeValue(a, "string", "Machine ID"), false);
+        try props.add("address", try typeValue(a, "string", "Host name or address when adding"), false);
+        try props.add("user", try typeValue(a, "string", "SSH user when adding"), false);
+        try props.add("port", try typeValue(a, "string", "SSH port when adding"), false);
+        try props.add("identity", try typeValue(a, "string", "Path to a private key when adding"), false);
+        try props.add("kind", try enumValue(a, "What to open on the machine", &machine_kind_values), false);
+        try props.add("count", try typeValue(a, "integer", "How many panes to create"), false);
+        try props.add("direction", try enumValue(a, "Split direction", &direction_values), false);
+        try props.add("cwd", try typeValue(a, "string", "Working directory"), false);
+        try props.add("command", try typeValue(a, "string", "Command to run"), false);
+        try props.add("title", try typeValue(a, "string", "Tab title"), false);
+        try props.add("pane", try typeValue(a, "string", "Pane on the machine to split"), false);
+        try list.append(a, .{
+            .name = "davinci_machine",
+            .description = "daVinci: machines and SSH - list, add or remove an SSH host, connect, disconnect or open a pane or window",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
@@ -977,7 +1968,11 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
         try props.add("of", try typeValue(a, "string", "Pane to split beside"), false);
         try props.add("worktree", try worktreeObjectValue(a, "Create a worktree first"), false);
         try props.add("title", try typeValue(a, "string", "Window or tab title"), false);
-        try list.append(a, .{ .name = "davinci_agent_spawn", .description = "Start an agent in a pane, optionally in a new worktree", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_agent_spawn",
+            .description = "daVinci: start an agent in a new pane, optionally in a new git worktree",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
@@ -985,11 +1980,19 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
         try props.add("text", try typeValue(a, "string", "Message text"), true);
         try props.add("wait", try typeValue(a, "boolean", "Wait for a quiet reply"), false);
         try props.add("timeout_ms", try typeValue(a, "integer", "Timeout in milliseconds"), false);
-        try list.append(a, .{ .name = "davinci_agent_message", .description = "Type a message to another agent and optionally return its reply", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_agent_message",
+            .description = "daVinci: type a message to another agent in a pane and optionally return its reply",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
-        try list.append(a, .{ .name = "davinci_agents", .description = "The agents running in panes", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_agents",
+            .description = "daVinci: the agents running in panes",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
@@ -998,18 +2001,30 @@ pub fn writeToolsList(allocator: std.mem.Allocator, writer: *std.Io.Writer, cata
         try props.add("base", try typeValue(a, "string", "Revision to start from"), false);
         try props.add("path", try typeValue(a, "string", "Worktree path"), false);
         try props.add("force", try typeValue(a, "boolean", "Remove even when dirty"), false);
-        try list.append(a, .{ .name = "davinci_worktree", .description = "Git worktrees: add, list or remove", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_worktree",
+            .description = "daVinci: git worktrees - add, list or remove a worktree",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
         try props.add("pane", try typeValue(a, "string", "Target pane ID or prefix"), true);
         try props.add("query", try typeValue(a, "string", "Text to find"), true);
-        try list.append(a, .{ .name = "davinci_find", .description = "Find text in a pane", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_find",
+            .description = "daVinci: find text in a pane and return match count",
+            .schema = try props.finish(),
+        });
     }
     {
         var props = Props.init(a);
         try props.add("pane", try typeValue(a, "string", "Target pane ID or prefix"), true);
-        try list.append(a, .{ .name = "davinci_image", .description = "A pane rendered as an image", .schema = try props.finish() });
+        try list.append(a, .{
+            .name = "davinci_image",
+            .description = "daVinci: render a pane as a PNG image",
+            .schema = try props.finish(),
+        });
     }
 
     for (list.items) |tool| {
@@ -1085,9 +2100,16 @@ test "tools list has the documented tools and enum schemas" {
     defer parsed.deinit();
     const root = objectField(parsed.value).?;
     const tools = root.get("tools").?.array.items;
-    try testing.expectEqual(@as(usize, 15), tools.len);
+    try testing.expectEqual(@as(usize, 18), tools.len);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_settings\"") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_pane\"") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_tab\"") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_window\"") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"davinci_machine\"") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"count\"") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"ratio\"") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"host\"") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "\"swap\"") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"split-right\"") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"pane.spacing\"") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"claude\"") != null);
@@ -1112,4 +2134,74 @@ test "call rejects unknown tools and bad arguments" {
     const bad = call(.{ .allocator = testing.allocator, .io = testing.io }, "davinci_state", "[]");
     defer testing.allocator.free(bad.json);
     try testing.expect(bad.is_error);
+}
+
+test "tab, window and machine tools route to the app endpoint" {
+    const pane_id = "11111111111111111111111111111111";
+    const steps = [_]app_endpoint.FakeApp.Step{
+        .{ .method = "machine.list", .reply = .{ .result = "{\"machines\":[],\"saved\":[]}" } },
+        .{ .method = "machine.add", .reply = .{ .result = "{\"saved\":true,\"host\":\"a@b\"}" } },
+        .{ .method = "machine.remove", .reply = .{ .result = "{\"removed\":true,\"host\":\"a@b\"}" } },
+        .{ .method = "machine.connect", .reply = .{ .result = "{\"machine_id\":\"m\",\"connecting\":true}" } },
+        .{ .method = "machine.disconnect", .reply = .{ .result = "{\"disconnected\":true}" } },
+        .{ .method = "machine.open", .reply = .{ .result = "{\"pane_id\":\"" ++ pane_id ++ "\",\"pane_ids\":[\"" ++ pane_id ++ "\"],\"window_id\":\"w\",\"tab_id\":\"t\"}" } },
+        .{ .method = "window.new", .reply = .{ .result = "{\"window_id\":\"w\",\"tab_id\":\"t\",\"pane_id\":\"" ++ pane_id ++ "\"}" } },
+        .{ .method = "window.select", .reply = .{ .result = "{\"window_id\":\"w\"}" } },
+        .{ .method = "window.close", .reply = .{ .result = "{\"closed\":true}" } },
+        .{ .method = "window.rename", .reply = .{ .result = "{\"title\":\"work\"}" } },
+        .{ .method = "session.select", .reply = .{ .result = "{\"tab_id\":\"t\"}" } },
+        .{ .method = "session.rename", .reply = .{ .result = "{\"tab_id\":\"t\",\"name\":\"work\"}" } },
+        .{ .method = "tab.close", .reply = .{ .result = "{\"closed\":true}" } },
+    };
+    var fake = app_endpoint.FakeApp.init(testing.allocator, &steps);
+    defer fake.deinit();
+    var conn = try app_endpoint.init(testing.allocator, fake.stream(), .mcp, null, null);
+    defer conn.deinit();
+    const env: Env = .{ .allocator = testing.allocator, .io = testing.io, .app = &conn };
+
+    const calls = [_]struct { tool: []const u8, arguments: []const u8 }{
+        .{ .tool = "davinci_machine", .arguments = "{\"op\":\"list\"}" },
+        .{ .tool = "davinci_machine", .arguments = "{\"op\":\"add\",\"host\":\"a@b\"}" },
+        .{ .tool = "davinci_machine", .arguments = "{\"op\":\"remove\",\"host\":\"a@b\"}" },
+        .{ .tool = "davinci_machine", .arguments = "{\"op\":\"connect\",\"host\":\"a@b\"}" },
+        .{ .tool = "davinci_machine", .arguments = "{\"op\":\"disconnect\",\"host\":\"a@b\"}" },
+        .{ .tool = "davinci_machine", .arguments = "{\"op\":\"open\",\"host\":\"a@b\",\"kind\":\"pane\",\"count\":2}" },
+        .{ .tool = "davinci_window", .arguments = "{\"op\":\"new\"}" },
+        .{ .tool = "davinci_window", .arguments = "{\"op\":\"select\",\"window_id\":\"w\"}" },
+        .{ .tool = "davinci_window", .arguments = "{\"op\":\"close\",\"window_id\":\"w\"}" },
+        .{ .tool = "davinci_window", .arguments = "{\"op\":\"rename\",\"title\":\"work\"}" },
+        .{ .tool = "davinci_tab", .arguments = "{\"op\":\"select\",\"tab_id\":\"t\"}" },
+        .{ .tool = "davinci_tab", .arguments = "{\"op\":\"rename\",\"tab_id\":\"t\",\"name\":\"work\"}" },
+        .{ .tool = "davinci_tab", .arguments = "{\"op\":\"close\",\"tab_id\":\"t\"}" },
+    };
+    for (calls) |entry| {
+        const result = call(env, entry.tool, entry.arguments);
+        defer testing.allocator.free(result.json);
+        try testing.expect(!result.is_error);
+    }
+    try testing.expectEqual(steps.len, fake.calls.items.len);
+    try testing.expectEqualStrings("machine.add", fake.calls.items[1]);
+    try testing.expect(std.mem.indexOf(u8, fake.params.items[1], "\"a@b\"") != null);
+    try testing.expectEqualStrings("machine.open", fake.calls.items[5]);
+    try testing.expect(std.mem.indexOf(u8, fake.params.items[5], "\"count\":2") != null);
+    try testing.expectEqualStrings("session.rename", fake.calls.items[11]);
+}
+
+test "mcp denied person_only has a clear message" {
+    const steps = [_]app_endpoint.FakeApp.Step{
+        .{ .method = "config.set", .reply = .{ .failure = .{ .code = "denied", .message = "person_only" } } },
+    };
+    var fake = app_endpoint.FakeApp.init(testing.allocator, &steps);
+    defer fake.deinit();
+    var conn = try app_endpoint.init(testing.allocator, fake.stream(), .mcp, null, null);
+    defer conn.deinit();
+    const result = call(.{
+        .allocator = testing.allocator,
+        .io = testing.io,
+        .app = &conn,
+    }, "davinci_settings", "{\"op\":\"set\",\"key\":\"agent.endpoint\",\"value\":false}");
+    defer testing.allocator.free(result.json);
+    try testing.expect(result.is_error);
+    try testing.expect(std.mem.indexOf(u8, result.json, "\"code\":\"denied\"") != null);
+    try testing.expect(std.mem.indexOf(u8, result.json, "person_only: only the person") != null);
 }

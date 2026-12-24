@@ -49,7 +49,7 @@ pub const Runner = struct {
         switch (command) {
             .help => help.write(self.out) catch {},
             .help_agents => help.writeAgents(self.out) catch {},
-            .state, .actions, .action, .config, .mcp, .agent, .worktree, .setup => return runStub(self.allocator, command, self.out, self.err, std.Io.Threaded.global_single_threaded.io()),
+            .state, .actions, .action, .config, .mcp, .agent, .worktree, .setup, .machine => return runStub(self.allocator, command, self.out, self.err, std.Io.Threaded.global_single_threaded.io()),
             .new => |options| return self.createWindow(options, null),
             .ls => return self.list(),
             .attach => |value| return self.attach(value.pane),
@@ -713,6 +713,7 @@ pub fn runStub(
         .actions => |rest| agent_commands.runActions(allocator, rest, out),
         .action => |rest| agent_commands.runAction(allocator, rest, out),
         .config => |rest| agent_commands.runConfig(allocator, rest, out),
+        .machine => |rest| agent_commands.runMachine(allocator, rest, out),
         .mcp => |rest| mcp.run(allocator, rest, out),
         .agent => |rest| agents.runCommand(allocator, rest, out),
         .worktree => |rest| worktree.runCommand(allocator, rest, out),
@@ -724,6 +725,7 @@ pub fn runStub(
         .actions => "actions",
         .action => "action",
         .config => "config",
+        .machine => "machine",
         .mcp => "mcp",
         .agent => "agent",
         .worktree => "worktree",
@@ -733,7 +735,7 @@ pub fn runStub(
     result catch |failure| {
         if (failure == error.CommandFailed) {
             return switch (command) {
-                .state, .actions, .action, .config => agent_commands.lastExitCode(),
+                .state, .actions, .action, .config, .machine => agent_commands.lastExitCode(),
                 .agent => agents.lastExitCode(),
                 .worktree => worktree.lastExitCode(),
                 .setup => setup.lastExitCode(),

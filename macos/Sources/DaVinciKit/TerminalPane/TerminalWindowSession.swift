@@ -1378,6 +1378,15 @@ public final class TerminalWindowSession: NSObject {
     /// so background tabs keep their mirrors without paying for a layout pass.
     private func workspace(for tab: TerminalTab) -> TabSplitWorkspace? {
         if let existing = tabWorkspaces[tab.daemonTabID] {
+            if existing.view.splitLayout.paneIDs.map(\.description) != tab.paneIDs,
+               let layout = Self.makeLayout(paneIDs: tab.paneIDs)
+            {
+                existing.view.setLayout(layout)
+                for paneID in tab.paneIDs where paneViews[paneID] == nil {
+                    _ = ensurePaneView(paneID, in: existing)
+                }
+                existing.view.flushResizes()
+            }
             return existing
         }
         guard let layout = Self.makeLayout(paneIDs: tab.paneIDs) else { return nil }
@@ -2290,6 +2299,29 @@ private final class PaneContentView: NSView {
 // MARK: - Agent calls (P19.2 / P19.8)
 
 public extension TerminalWindowSession {
+    /// Reload the mirror after an agent changed the daemon directly.
+    func agentReload() { reloadFromDaemon() }
+
+    /// Run one daemon control request off the main thread on the serial
+    /// control queue and return its result as UTF-8 JSON data.
+    func agentRequest(method: String, paramsJSON: Data) async throws -> Data {
+        let client = self.client
+        return try await withCheckedThrowingContinuation { continuation in
+            controlQueue.async {
+                do {
+                    let params =
+                        paramsJSON.isEmpty
+                        ? [:]
+                        : ((try JSONSerialization.jsonObject(with: paramsJSON) as? [String: Any]) ?? [:])
+                    let result = try client.request(method: method, params: params)
+                    continuation.resume(returning: try JSONSerialization.data(withJSONObject: result))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     /// The daemon window ID this app window mirrors, once known.
     var agentWindowID: String? { daemonWindowID }
 

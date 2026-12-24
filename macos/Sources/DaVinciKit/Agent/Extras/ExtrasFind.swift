@@ -49,13 +49,35 @@ struct UIFindHandler: AgentHandler {
         else {
             throw AgentError(code: "not_found", message: "no such pane")
         }
-        let lines = view.findContentLines()
         let version = view.findContentVersion
-        let outcome = await AgentPaneFinder.find(
-            lines: lines,
+        var outcome = await AgentPaneFinder.find(
+            lines: view.findContentLines(),
             version: version,
             query: query
         )
+        if outcome.matches == 0, !query.isEmpty {
+            // The app mirror can lag the daemon by a frame while a window is
+            // occluded or just after output. Fall back to the daemon's screen.
+            let params = try JSONSerialization.data(withJSONObject: [
+                "pane_id": pane, "source": "screen",
+            ])
+            if let data = try? await host.session.agentRequest(
+                method: "pane.read",
+                paramsJSON: params
+            ),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let text = object["text"] as? String
+            {
+                let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+                    .enumerated()
+                    .map { FindLine(id: LineID(UInt64($0.offset + 1)), text: String($0.element)) }
+                outcome = await AgentPaneFinder.find(
+                    lines: lines,
+                    version: version &+ 1,
+                    query: query
+                )
+            }
+        }
         var result: [String: JSONValue] = ["matches": .number(Double(outcome.matches))]
         if let current = outcome.current {
             result["current"] = .number(Double(current))

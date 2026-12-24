@@ -139,8 +139,13 @@ pub const AppConnection = struct {
         const code_value = error_value.object.get("code") orelse return error.Protocol;
         const message_value = error_value.object.get("message") orelse return error.Protocol;
         if (code_value != .string or code_value.string.len == 0 or message_value != .string) return error.Protocol;
+        const reason_value = error_value.object.get("reason");
+        const shown_message = if (reason_value) |reason|
+            if (reason == .string and reason.string.len != 0) reason.string else message_value.string
+        else
+            message_value.string;
 
-        self.setLastError(code_value.string, message_value.string) catch return error.OutOfMemory;
+        self.setLastError(code_value.string, shown_message) catch return error.OutOfMemory;
         return errorForCode(code_value.string);
     }
 

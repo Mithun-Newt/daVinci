@@ -46,6 +46,9 @@ pub const Options = struct {
     connector: ?connection.Connector = null,
     /// A ready app connection for tests. Null connects when the app runs.
     app: ?*app_endpoint.AppConnection = null,
+    /// Tests that exercise the no-app path turn this off so a local app
+    /// socket never changes their answer.
+    connect_app: bool = true,
     pane: ?[]const u8 = null,
 };
 
@@ -116,6 +119,7 @@ pub fn serve(
 
 fn appPointer(allocator: std.mem.Allocator, options: Options, owned: *?app_endpoint.AppConnection) ?*app_endpoint.AppConnection {
     if (options.app) |provided| return provided;
+    if (!options.connect_app) return null;
     if (owned.* == null) {
         owned.* = app_endpoint.connectAs(allocator, .mcp, null, options.pane) catch null;
         if (owned.* == null) return null;
@@ -458,7 +462,7 @@ test "unknown method is a json-rpc error and tools/call failure is a result" {
     );
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
-    serve(testing.allocator, &in, &out.writer, .{ .io = testing.io });
+    serve(testing.allocator, &in, &out.writer, .{ .io = testing.io, .connect_app = false });
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"code\":-32601") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"isError\":true") != null);
     try testing.expect(std.mem.indexOf(u8, out.written(), "\"code\":-32700") != null);
@@ -473,6 +477,11 @@ test "scripted stdio session calls every tool against fake app and daemon" {
         .{ .method = "actions.list", .reply = .{ .result = "{\"actions\":[]}" } },
         .{ .method = "actions.invoke", .reply = .{ .result = "{\"ran\":true}" } },
         .{ .method = "config.schema", .reply = .{ .result = "{\"keys\":[]}" } },
+        .{ .method = "app.sync", .reply = .{ .result = "{\"synced\":1}" } },
+        .{ .method = "app.state", .reply = .{ .result = "{\"windows\":[{\"window_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"tabs\":[{\"tab_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"panes\":[{\"pane_id\":\"11111111111111111111111111111111\"},{\"pane_id\":\"22222222222222222222222222222222\"},{\"pane_id\":\"33333333333333333333333333333333\"},{\"pane_id\":\"44444444444444444444444444444444\"}]}]}]}" } },
+        .{ .method = "app.sync", .reply = .{ .result = "{\"synced\":1}" } },
+        .{ .method = "app.sync", .reply = .{ .result = "{\"synced\":1}" } },
+        .{ .method = "app.state", .reply = .{ .result = "{\"windows\":[{\"window_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"tabs\":[{\"tab_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"panes\":[{\"pane_id\":\"11111111111111111111111111111111\"},{\"pane_id\":\"22222222222222222222222222222222\"},{\"pane_id\":\"33333333333333333333333333333333\"},{\"pane_id\":\"44444444444444444444444444444444\"}]}]}]}" } },
         .{ .method = "ui.find", .reply = .{ .result = "{\"matches\":0}" } },
         .{ .method = "pane.image", .reply = .{ .result = "{\"png_base64\":\"\",\"width\":1,\"height\":1}" } },
     };
@@ -551,7 +560,7 @@ test "scripted stdio session calls every tool against fake app and daemon" {
         tool_count += 1;
         cursor = cursor[found + "\"inputSchema\"".len ..];
     }
-    try testing.expectEqual(@as(usize, 15), tool_count);
+    try testing.expectEqual(@as(usize, 18), tool_count);
     try testing.expect(std.mem.indexOf(u8, tools_line, "\"name\":\"davinci_pane\"") != null);
     try testing.expect(std.mem.indexOf(u8, tools_line, "\"name\":\"davinci_settings\"") != null);
 

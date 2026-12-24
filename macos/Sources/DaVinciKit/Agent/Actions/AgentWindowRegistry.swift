@@ -24,6 +24,10 @@ public final class AgentWindowRegistry {
     /// The app delegate wires this to `ConfigStore.reload()`.
     public var reloadConfiguration: () -> Void = {}
 
+    /// The app's machine controller, for the `machine.*` endpoint methods.
+    /// The app delegate installs it; tests replace this directly.
+    public var machineController: () -> MachineWorkspaceController? = { nil }
+
     public init() {}
 
     public func register(session: TerminalWindowSession, window: NSWindow) {

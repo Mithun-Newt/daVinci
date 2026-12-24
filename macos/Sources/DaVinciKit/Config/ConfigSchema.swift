@@ -488,7 +488,7 @@ public enum ConfigSchema {
                 "window.showOnLaunch",
                 defaults.showWindowOnLaunch,
                 "Open a window when daVinci starts.",
-                live: false
+                live: true
             ) { $0.showWindowOnLaunch } apply: { config, value in
                 config.showWindowOnLaunch = value
             }
