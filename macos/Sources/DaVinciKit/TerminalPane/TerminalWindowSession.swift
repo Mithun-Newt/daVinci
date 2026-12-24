@@ -310,6 +310,7 @@ public final class TerminalWindowSession: NSObject {
     /// A faster timer for panes whose program reports progress.
     private var paneProgressTimer: Timer?
     private var paneInfoInFlight = false
+    private var layoutCheckInFlight = false
     private let programNamer = PaneProgramNamer()
     /// False once the daemon answers `unsupported`, so an older daemon is
     /// asked only once.
@@ -925,7 +926,94 @@ public final class TerminalWindowSession: NSObject {
             reloadFromDaemon()
             return
         }
+        if failure.code == "not_found" {
+            followDaemonLayout()
+            return
+        }
         showError(title: failure.title, detail: failure.detail)
+    }
+
+    /// The daemon sends no layout events. Another client's close (the CLI, an
+    /// agent, a script) would otherwise leave panes here that the daemon no
+    /// longer has, and acting on one fails with not_found. A changed revision
+    /// reads the listing and drops only what is gone, so the split tree of
+    /// what remains is kept.
+    private func followDaemonLayout() {
+        guard isReady, !layoutCheckInFlight, daemonWindowID != nil else { return }
+        layoutCheckInFlight = true
+        let client = self.client
+        let known = daemonRevision
+        controlQueue.async { [weak self] in
+            var list: [String: Any]?
+            if let status = try? client.request(method: "server.status", timeout: 2),
+               let revision = (status["revision"] as? NSNumber)?.uint64Value,
+               revision != known
+            {
+                list = try? client.request(method: "window.list", timeout: 2)
+            }
+            Task { @MainActor in
+                self?.layoutCheckInFlight = false
+                if let list { self?.applyOutsideChanges(list) }
+            }
+        }
+    }
+
+    private func applyOutsideChanges(_ list: [String: Any]) {
+        guard let windowID = daemonWindowID else { return }
+        let revision = (list["revision"] as? NSNumber)?.uint64Value ?? 0
+        // A listing no newer than a result this window already applied says nothing new.
+        guard revision > daemonRevision else { return }
+        daemonRevision = revision
+        let shown = tabs.map { tab in
+            (
+                tabID: tab.daemonTabID,
+                paneIDs: tabWorkspaces[tab.daemonTabID]?.view.splitLayout.paneIDs.map(\.description)
+                    ?? tab.paneIDs
+            )
+        }
+        let gone = DaemonLayoutRemovals(windowList: list, windowID: windowID, shown: shown)
+        guard !gone.isEmpty else { return }
+        let selectedTabID = currentTab?.daemonTabID
+        if !gone.windowGone {
+            for paneID in gone.paneIDs {
+                dropPane(paneID)
+            }
+            for tabID in gone.tabIDs {
+                removeWorkspace(tabID)
+                tabs.removeAll { $0.daemonTabID == tabID }
+            }
+        }
+        if gone.windowGone || tabs.isEmpty {
+            for tab in tabs {
+                removeWorkspace(tab.daemonTabID)
+            }
+            tabs.removeAll()
+            daemonWindowID = nil
+            selectedTabIndex = 0
+            updateWindowTitle()
+            notifyUpdate()
+            closeEmptyWindow()
+            return
+        }
+        selectedTabIndex = selectedTabID.flatMap { id in
+            tabs.firstIndex { $0.daemonTabID == id }
+        } ?? min(selectedTabIndex, tabs.count - 1)
+        dismissControlFailure()
+        showSelectedTab(focus: window?.isKeyWindow == true)
+        notifyUpdate()
+    }
+
+    private func dropPane(_ paneID: String) {
+        guard let pane = WorkspaceID(paneID),
+              let index = tabs.firstIndex(where: {
+                  tabWorkspaces[$0.daemonTabID]?.view.splitLayout.contains(pane) == true
+              }),
+              let workspace = tabWorkspaces[tabs[index].daemonTabID]
+        else { return }
+        try? workspace.view.closePane(pane)
+        detachView(paneID: paneID)
+        tabs[index].paneIDs.removeAll { $0 == paneID }
+        workspace.view.flushResizes()
     }
 
     private func reloadFromDaemon() {
@@ -1103,6 +1191,9 @@ public final class TerminalWindowSession: NSObject {
                         revision: revision
                     )
                 }
+            } catch let DavinciClientError.daemon(code, _) where code == "not_found" {
+                // Another client already closed it; catch up instead of reporting.
+                Task { @MainActor in self?.followDaemonLayout() }
             } catch {
                 Task { @MainActor in
                     self?.reportControlFailure("The pane could not be closed", error: error)
@@ -1718,7 +1809,10 @@ public final class TerminalWindowSession: NSObject {
             ? DesignTokens.Poll.paneInfoLocal
             : DesignTokens.Poll.paneInfoRemote
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshPaneInfo() }
+            MainActor.assumeIsolated {
+                self?.followDaemonLayout()
+                self?.refreshPaneInfo()
+            }
         }
         timer.tolerance = interval * 0.3
         RunLoop.main.add(timer, forMode: .common)

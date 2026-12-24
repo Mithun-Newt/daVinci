@@ -412,6 +412,42 @@ enum TabChecks {
             DaemonTabLayout.parse(windowList: ["revision": 0, "windows": []]) == nil
         )
 
+        let otherPane = String(repeating: "4", count: 32)
+        let otherTab = String(repeating: "5", count: 32)
+        let shown: [(tabID: String, paneIDs: [String])] = [
+            (tabID, [paneID, otherPane]),
+            (otherTab, [String(repeating: "6", count: 32)]),
+        ]
+        let oneTabLeft: [String: Any] = [
+            "revision": NSNumber(value: 9),
+            "windows": [[
+                "window_id": windowID,
+                "tabs": [["tab_id": tabID, "panes": [["pane_id": paneID, "kind": "terminal"]]]],
+            ]],
+        ]
+        let removed = DaemonLayoutRemovals(windowList: oneTabLeft, windowID: windowID, shown: shown)
+        check("tabs-daemon: an outside close drops the missing pane", removed.paneIDs == [otherPane])
+        check("tabs-daemon: an outside close drops the missing tab", removed.tabIDs == [otherTab])
+        check("tabs-daemon: the window is still there", !removed.windowGone)
+        let unchanged = DaemonLayoutRemovals(
+            windowList: oneTabLeft,
+            windowID: windowID,
+            shown: [(tabID, [paneID])]
+        )
+        check("tabs-daemon: a matching listing removes nothing", unchanged.isEmpty)
+        let gone = DaemonLayoutRemovals(
+            windowList: ["revision": NSNumber(value: 10), "windows": []],
+            windowID: windowID,
+            shown: shown
+        )
+        check("tabs-daemon: a final page without the window means it is gone", gone.windowGone)
+        let paged = DaemonLayoutRemovals(
+            windowList: ["revision": NSNumber(value: 10), "windows": [], "next_offset": NSNumber(value: 64)],
+            windowID: windowID,
+            shown: shown
+        )
+        check("tabs-daemon: a window on a later page is not gone", paged.isEmpty)
+
         let creation = DaemonTabLayout.parseCreation([
             "window_id": windowID,
             "tab_id": tabID,

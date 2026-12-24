@@ -149,3 +149,39 @@ public struct DaemonTabLayout: Equatable, Sendable {
         return DaemonTabLayout(windowID: windowID, revision: revision, tabs: [tab])
     }
 }
+
+/// What a fresh `window.list` no longer has of the tabs and panes one window
+/// shows. The daemon sends no layout events, so a close by another client
+/// (the CLI, an agent, a script) is found by comparing a listing. Only
+/// removals are reported: dropping a pane keeps the split tree of the rest,
+/// while a full reload would flatten it.
+public struct DaemonLayoutRemovals: Equatable, Sendable {
+    public private(set) var windowGone = false
+    public private(set) var tabIDs: [String] = []
+    public private(set) var paneIDs: [String] = []
+
+    public var isEmpty: Bool { !windowGone && tabIDs.isEmpty && paneIDs.isEmpty }
+
+    /// `shown` is each tab's daemon ID and the pane IDs the window draws for it.
+    public init(windowList: [String: Any], windowID: String, shown: [(tabID: String, paneIDs: [String])]) {
+        let windows = windowList["windows"] as? [[String: Any]] ?? []
+        guard let window = windows.first(where: { $0["window_id"] as? String == windowID }) else {
+            // A later page may still hold the window; only a final page proves it gone.
+            windowGone = windowList["next_offset"] == nil
+            return
+        }
+        var listed: [String: Set<String>] = [:]
+        for tab in window["tabs"] as? [[String: Any]] ?? [] {
+            guard let tabID = tab["tab_id"] as? String else { continue }
+            let panes = tab["panes"] as? [[String: Any]] ?? []
+            listed[tabID] = Set(panes.compactMap { $0["pane_id"] as? String })
+        }
+        for tab in shown {
+            guard let panes = listed[tab.tabID] else {
+                tabIDs.append(tab.tabID)
+                continue
+            }
+            paneIDs += tab.paneIDs.filter { !panes.contains($0) }
+        }
+    }
+}
