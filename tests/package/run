@@ -52,8 +52,8 @@ plutil -extract LSApplicationCategoryType raw -o - "$plist" >/dev/null ||
 if plutil -extract LSEnvironment xml1 -o - "$plist" >/dev/null 2>&1; then
   fail "release bundle leaks a dev environment"
 fi
-# Every bundle carries the daVinci logo as its icon (D101), in the modern
-# Icon Composer form and with every 1x/2x size from 16 through 1024.
+# Every bundle carries the daVinci app icon (D106), in the modern Icon
+# Composer form and with every 1x/2x size from 16 through 1024.
 [ "$(plutil -extract CFBundleIconName raw -o - "$plist")" = AppIcon ] ||
   fail "bundle has no icon name"
 [ "$(plutil -extract CFBundleIconFile raw -o - "$plist")" = AppIcon ] ||

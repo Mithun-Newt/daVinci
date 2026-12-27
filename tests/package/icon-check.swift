@@ -47,17 +47,23 @@ guard tileWidth >= 800, tileHeight >= 800, abs(tileWidth - tileHeight) <= 1 else
 }
 
 var markMinX = width, markMaxX = -1, markMinY = height, markMaxY = -1
-var nearWhite = 0
+var nearTile = 0
 var nearMark = 0
 var total = 0
+// The system draws a thin rim gradient around the tile that passes through
+// the mark's grey, so measure the mark's bounds inside the tile's inner 80 %.
+let bandX = tileWidth / 10
+let bandY = tileHeight / 10
 for y in tileMinY...tileMaxY {
     for x in tileMinX...tileMaxX {
         let pixel = rgba(x, y)
         guard pixel.a >= 128 else { continue }
         total += 1
-        if pixel.r >= 253, pixel.g >= 253, pixel.b >= 253 { nearWhite += 1 }
-        if abs(pixel.r - 42) <= 2, abs(pixel.g - 42) <= 2, abs(pixel.b - 42) <= 2 {
+        if abs(pixel.r - 24) <= 2, abs(pixel.g - 24) <= 2, abs(pixel.b - 24) <= 2 { nearTile += 1 }
+        if abs(pixel.r - 55) <= 2, abs(pixel.g - 55) <= 2, abs(pixel.b - 55) <= 2 {
             nearMark += 1
+            guard x >= tileMinX + bandX, x <= tileMaxX - bandX,
+                  y >= tileMinY + bandY, y <= tileMaxY - bandY else { continue }
             if x < markMinX { markMinX = x }
             if x > markMaxX { markMaxX = x }
             if y < markMinY { markMinY = y }
@@ -65,9 +71,9 @@ for y in tileMinY...tileMaxY {
         }
     }
 }
-guard total > 0, nearWhite * 2 > total else { fail("tile is not white") }
+guard total > 0, nearTile * 2 > total else { fail("tile is not #181818") }
 guard nearMark > total / 50, markMaxX >= markMinX, markMaxY >= markMinY else {
-    fail("no #2A2A2A mark")
+    fail("no #373737 mark")
 }
 
 let left = Double(markMinX - tileMinX) / Double(tileWidth)
@@ -75,10 +81,10 @@ let rightInset = Double(tileMaxX - markMaxX) / Double(tileWidth)
 let top = Double(markMinY - tileMinY) / Double(tileHeight)
 let bottomInset = Double(tileMaxY - markMaxY) / Double(tileHeight)
 let tolerance = 0.02
-guard abs(left - 0.188) <= tolerance,
-      abs(rightInset - 0.138) <= tolerance,
-      abs(top - 0.517) <= tolerance,
-      abs(bottomInset - 0.158) <= tolerance else {
+guard abs(left - 0.223) <= tolerance,
+      abs(rightInset - 0.223) <= tolerance,
+      abs(top - 0.2605) <= tolerance,
+      abs(bottomInset - 0.2605) <= tolerance else {
     fail(String(format: "mark placement out of bounds: left %.4f right %.4f top %.4f bottom %.4f", left, rightInset, top, bottomInset))
 }
-print(String(format: "icon-check: white tile %dx%d, mark left %.3f right %.3f top %.3f bottom %.3f", tileWidth, tileHeight, left, rightInset, top, bottomInset))
+print(String(format: "icon-check: #181818 tile %dx%d, #373737 mark left %.3f right %.3f top %.3f bottom %.3f", tileWidth, tileHeight, left, rightInset, top, bottomInset))

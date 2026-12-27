@@ -2740,3 +2740,12 @@ built. If it is added later:
 - **Not changed.** No custom terminal emulation engine (libghostty-vt stays, D2), no custom browser engine, no code editor, no accounts, no telemetry.
 - **Consequences.** `PaneKind` and the C ABI grow (contract PRs first). The design rule against iOS and iPadOS surfaces in Settings is lifted when P33 lands. Rule 7 is unchanged: the daemon links no AppKit or WebKit on any platform, and screen and browser work lives in the app.
 - **Revisit when.** A pane kind fails the product bar after its first release, or keeping the Linux daemon costs more than the cloud workflows it enables.
+
+## D106 — The Option-key mark is the app icon
+
+**Accepted 2026-12-27.** The owner replaced the app icon artwork with the Option-key mark (`⌥`): `#373737` on a `#181818` tile in Apple's macOS app-icon grid. It supersedes the artwork of [D101](#d101--the-davinci-logo-is-the-app-icon); D101's generation, bundle and in-app plumbing still hold.
+
+- **Artwork.** The mark is centred: left 22.3 %, right inset 22.3 %, top 26.1 % and bottom inset 26.1 % of the tile, with no gradient, glow or border beyond what the system adds.
+- **Generation.** `scripts/gen-app-icon` draws the mark with Core Graphics into the committed Icon Composer document, compiles `brand/Assets.car` and `brand/AppIcon.icns` with `actool`, writes the 1024 master, and writes the site favicon. Xcode 26 or later is needed only to regenerate.
+- **Where.** Every release and development bundle, so the Dock, About, first run, Settings and the site favicon show the new icon. `brand/daVinci-logo.svg` stays the source for the site wordmark and product illustration.
+- **Revisit when.** The owner supplies new icon artwork or a release rename changes the brand mark.

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Regenerate the app icon (brand/AppIcon.icon, brand/Assets.car,
-# brand/AppIcon.icns, brand/daVinci-icon-1024.png) and the site favicon from
-# brand/daVinci-logo.svg. Needs Xcode 26 or later for actool and iconutil; the
-# outputs are committed, so scripts/bundle needs only the Command Line Tools.
+# brand/AppIcon.icns, brand/daVinci-icon-1024.png) and the site favicon: the
+# Option-key mark on a #181818 tile (D106). Needs Xcode 26 or later for actool
+# and iconutil; the outputs are committed, so scripts/bundle needs only the
+# Command Line Tools.
 set -eu
 cd "$(dirname "$0")/.."
 exec swift scripts/gen-app-icon.swift

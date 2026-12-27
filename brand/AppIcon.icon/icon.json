@@ -1,8 +1,8 @@
 {
   "fill-specializations" : [
-    { "value" : { "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000" } },
-    { "appearance" : "dark", "value" : { "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000" } },
-    { "appearance" : "tinted", "value" : { "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000" } }
+    { "value" : { "solid" : "extended-srgb:0.094118,0.094118,0.094118,1.00000" } },
+    { "appearance" : "dark", "value" : { "solid" : "extended-srgb:0.094118,0.094118,0.094118,1.00000" } },
+    { "appearance" : "tinted", "value" : { "solid" : "extended-srgb:0.094118,0.094118,0.094118,1.00000" } }
   ],
   "groups" : [
     {
@@ -11,9 +11,9 @@
           "glass" : false,
           "image-name" : "mark.png",
           "fill-specializations" : [
-            { "value" : { "solid" : "extended-srgb:0.16471,0.16471,0.16471,1.00000" } },
-            { "appearance" : "dark", "value" : { "solid" : "extended-srgb:0.16471,0.16471,0.16471,1.00000" } },
-            { "appearance" : "tinted", "value" : { "solid" : "extended-srgb:0.16471,0.16471,0.16471,1.00000" } }
+            { "value" : { "solid" : "extended-srgb:0.215686,0.215686,0.215686,1.00000" } },
+            { "appearance" : "dark", "value" : { "solid" : "extended-srgb:0.215686,0.215686,0.215686,1.00000" } },
+            { "appearance" : "tinted", "value" : { "solid" : "extended-srgb:0.215686,0.215686,0.215686,1.00000" } }
           ]
         }
       ]
