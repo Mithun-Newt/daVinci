@@ -112,7 +112,14 @@ const Run = struct {
 
 /// Spawns, collects all output, closes the PTY and reaps the child.
 pub fn runToExit(options: spawn_mod.Options, buf: []u8) !Run {
-    var child = try spawn(testing.allocator, options, null);
+    // A launcher failure only maps to ControllingTty, Exec or LaunchChannel,
+    // so keep the step and errno for the log. SUCCESS means nothing was
+    // recorded, because some failures return before any step runs.
+    var diag: Diagnostic = .{ .step = .launch_channel, .errno = .SUCCESS };
+    var child = spawn(testing.allocator, options, &diag) catch |err| {
+        printSpawnFailure(err, diag);
+        return err;
+    };
     defer child.pty.close();
     const output = readAll(child.pty.master, buf) catch |err| {
         killAndReap(child.pid);
@@ -120,6 +127,20 @@ pub fn runToExit(options: spawn_mod.Options, buf: []u8) !Run {
     };
     const status = reapWithin(child.pid) orelse return error.Timeout;
     return .{ .status = status, .output = output };
+}
+
+/// Errno is printed by number too, since the enum is non-exhaustive.
+fn printSpawnFailure(err: anyerror, diag: Diagnostic) void {
+    if (diag.errno == .SUCCESS) {
+        std.debug.print("spawn: {s} with no step recorded\n", .{@errorName(err)});
+        return;
+    }
+    std.debug.print("spawn: {s} at {t}, errno {s} ({d})\n", .{
+        @errorName(err),
+        diag.step,
+        std.enums.tagName(c.E, diag.errno) orelse "unknown",
+        @backingInt(diag.errno),
+    });
 }
 
 pub fn expectExitedZero(status: u32) !void {
