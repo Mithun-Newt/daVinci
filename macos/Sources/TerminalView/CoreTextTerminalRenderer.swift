@@ -831,8 +831,6 @@ public final class CoreTextTerminalRenderer {
             drawCoverageShapedGlyphs(
                 glyphs,
                 positions: positions,
-                indices: indices,
-                text: text,
                 font: runFont,
                 color: run.foreground,
                 scale: metrics.scale,

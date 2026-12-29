@@ -43,7 +43,6 @@ private struct SampleGolden: Codable {
     let text: String
     let characters: [CharacterGolden]
     let runs: [RunGolden]
-    let procedural: [String]
 }
 
 private struct CharacterGolden: Codable {
@@ -53,14 +52,12 @@ private struct CharacterGolden: Codable {
     let source: String
     let syntheticBold: Bool
     let syntheticItalic: Bool
-    let procedural: String?
     let lastResort: Bool
 
     enum CodingKeys: String, CodingKey {
         case cluster, scalars, font, source
         case syntheticBold = "synthetic_bold"
         case syntheticItalic = "synthetic_italic"
-        case procedural
         case lastResort = "last_resort"
     }
 }
@@ -91,8 +88,6 @@ struct RendererTestsMain {
         runGoldenTests(catalog: catalog, reporter: reporter)
         runFallbackTests(reporter: reporter)
         runShapingTests(catalog: catalog, reporter: reporter)
-        runProceduralTests(catalog: catalog, reporter: reporter)
-        runDrawingSmokeTest(catalog: catalog, reporter: reporter)
         AtlasTests.run(catalog: catalog, reporter: reporter)
 
         if reporter.failures == 0 {
@@ -179,23 +174,11 @@ struct RendererTestsMain {
         var sampleGoldens: [SampleGolden] = []
         for (category, text) in samples {
             var characters: [CharacterGolden] = []
-            var procedural: [String] = []
             for character in text {
                 let cluster = String(character)
                 let face = catalog.resolve(cluster)
                 let scalars = character.unicodeScalars.map {
                     String(format: "U+%04X", $0.value)
-                }
-                let glyph = character.unicodeScalars.count == 1
-                    ? character.unicodeScalars.first.flatMap(ProceduralGlyph.forScalar)
-                    : nil
-                if let glyph {
-                    let geometry = ProceduralGeometry.primitives(for: glyph, metrics: metrics)
-                    let description = geometry.map(\.goldenDescription).joined(separator: "; ")
-                    let scalar = character.unicodeScalars.first?.value ?? 0
-                    procedural.append(
-                        String(format: "U+%04X", scalar) + "|" + glyph.category + "|" + description
-                    )
                 }
                 characters.append(
                     CharacterGolden(
@@ -205,7 +188,6 @@ struct RendererTestsMain {
                         source: face.source.rawValue,
                         syntheticBold: face.syntheticBold,
                         syntheticItalic: face.syntheticItalic,
-                        procedural: glyph?.category,
                         lastResort: face.isLastResort
                     )
                 )
@@ -225,8 +207,7 @@ struct RendererTestsMain {
                     category: category,
                     text: text,
                     characters: characters,
-                    runs: runs,
-                    procedural: procedural
+                    runs: runs
                 )
             )
         }
@@ -416,201 +397,6 @@ struct RendererTestsMain {
             "Arabic run has no missing glyphs",
             arabic.runs.first?.glyphs.allSatisfy { $0.glyph != 0 } == true
         )
-    }
-
-    // MARK: - Procedural glyphs
-
-    private static func runProceduralTests(catalog: FontCatalog, reporter: Reporter) {
-        let one = catalog.metrics(scale: 1)
-        let two = catalog.metrics(scale: 2)
-
-        reporter.check(
-            "box drawing covers the full block",
-            (0x2500...0x257F).allSatisfy {
-                ProceduralGlyph.forScalar(Unicode.Scalar($0)!) != nil
-            }
-        )
-        reporter.check(
-            "block elements cover the full block",
-            (0x2580...0x259F).allSatisfy {
-                ProceduralGlyph.forScalar(Unicode.Scalar($0)!) != nil
-            }
-        )
-        reporter.check(
-            "braille covers the full block",
-            (0x2800...0x28FF).allSatisfy {
-                ProceduralGlyph.forScalar(Unicode.Scalar($0)!) != nil
-            }
-        )
-        reporter.check(
-            "common Powerline separators are procedural",
-            (0xE0B0...0xE0BB).allSatisfy {
-                ProceduralGlyph.forScalar(Unicode.Scalar($0)!) != nil
-            }
-        )
-        reporter.check(
-            "ordinary text is not procedural",
-            ProceduralGlyph.forScalar(Unicode.Scalar("A")) == nil
-        )
-
-        let full = ProceduralGlyph.forScalar(Unicode.Scalar(0x2588)!)!
-        let fullPrimitives = ProceduralGeometry.primitives(for: full, metrics: one)
-        reporter.check(
-            "full block fills the cell",
-            fullPrimitives == [
-                .fillRect(
-                    ProceduralRect(
-                        x: 0,
-                        y: 0,
-                        width: Double(one.cellWidth),
-                        height: Double(one.cellHeight)
-                    ),
-                    opacity: 1
-                )
-            ]
-        )
-
-        let blank = ProceduralGlyph.forScalar(Unicode.Scalar(0x2800)!)!
-        reporter.check(
-            "blank braille draws nothing",
-            ProceduralGeometry.primitives(for: blank, metrics: one).isEmpty
-        )
-
-        let braille = ProceduralGlyph.forScalar(Unicode.Scalar(0x28FF)!)!
-        let brailleDots = ProceduralGeometry.primitives(for: braille, metrics: one)
-        reporter.check("full braille draws eight dots", brailleDots.count == 8)
-
-        let corner = ProceduralGlyph.forScalar(Unicode.Scalar(0x250C)!)!
-        let cornerPrimitives = ProceduralGeometry.primitives(for: corner, metrics: one)
-        reporter.check("box corner draws two edges", cornerPrimitives.count == 2)
-        reporter.check(
-            "box corner reaches the right and bottom edges",
-            containsPoint(cornerPrimitives, x: Double(one.cellWidth), y: Double(one.cellHeight) / 2)
-                && containsPoint(cornerPrimitives, x: Double(one.cellWidth) / 2, y: Double(one.cellHeight))
-        )
-
-        let cross = ProceduralGlyph.forScalar(Unicode.Scalar(0x253C)!)!
-        let crossPrimitives = ProceduralGeometry.primitives(for: cross, metrics: one)
-        reporter.check(
-            "box cross reaches all four edges",
-            containsPoint(crossPrimitives, x: 0, y: Double(one.cellHeight) / 2)
-                && containsPoint(crossPrimitives, x: Double(one.cellWidth), y: Double(one.cellHeight) / 2)
-                && containsPoint(crossPrimitives, x: Double(one.cellWidth) / 2, y: 0)
-                && containsPoint(crossPrimitives, x: Double(one.cellWidth) / 2, y: Double(one.cellHeight))
-        )
-
-        let heavyCorner = ProceduralGlyph.forScalar(Unicode.Scalar(0x250F)!)!
-        let heavyPrimitives = ProceduralGeometry.primitives(for: heavyCorner, metrics: one)
-        reporter.check(
-            "heavy corner uses a wider stroke",
-            strokeWidths(heavyPrimitives).allSatisfy { $0 >= 2 }
-        )
-
-        let doubleHorizontal = ProceduralGlyph.forScalar(Unicode.Scalar(0x2550)!)!
-        let doublePrimitives = ProceduralGeometry.primitives(for: doubleHorizontal, metrics: one)
-        reporter.check(
-            "double horizontal draws two parallel rules",
-            doublePrimitives.count == 4,
-            "\(doublePrimitives.count)"
-        )
-
-        let powerline = ProceduralGlyph.forScalar(Unicode.Scalar(0xE0B0)!)!
-        reporter.check(
-            "Powerline separator is a filled triangle",
-            ProceduralGeometry.primitives(for: powerline, metrics: one).count == 1
-        )
-
-        let twoTimes = ProceduralGeometry.primitives(for: corner, metrics: two)
-        reporter.check(
-            "2x procedural geometry scales with the cell",
-            containsPoint(twoTimes, x: Double(two.cellWidth), y: Double(two.cellHeight) / 2)
-        )
-
-        reporter.check(
-            "every box glyph produces geometry",
-            (0x2500...0x257F).allSatisfy {
-                let glyph = ProceduralGlyph.forScalar(Unicode.Scalar($0)!)!
-                return !ProceduralGeometry.primitives(for: glyph, metrics: one).isEmpty
-            }
-        )
-        reporter.check(
-            "every block glyph produces geometry",
-            (0x2580...0x259F).allSatisfy {
-                let glyph = ProceduralGlyph.forScalar(Unicode.Scalar($0)!)!
-                return !ProceduralGeometry.primitives(for: glyph, metrics: one).isEmpty
-            }
-        )
-    }
-
-    private static func containsPoint(
-        _ primitives: [ShapePrimitive],
-        x: Double,
-        y: Double
-    ) -> Bool {
-        let epsilon = 0.01
-        for primitive in primitives {
-            if case let .strokePolyline(points, _) = primitive {
-                for point in points where abs(point.x - x) < epsilon && abs(point.y - y) < epsilon {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
-    private static func strokeWidths(_ primitives: [ShapePrimitive]) -> [Double] {
-        primitives.compactMap {
-            if case let .strokePolyline(_, width) = $0 { return width }
-            return nil
-        }
-    }
-
-    // MARK: - Drawing
-
-    private static func runDrawingSmokeTest(catalog: FontCatalog, reporter: Reporter) {
-        let metrics = catalog.metrics(scale: 2)
-        let width = 320
-        let height = 80
-        guard let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            reporter.check("offscreen bitmap context exists", false)
-            return
-        }
-        context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        let color = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
-        let text = "┌─┐│█⠿"
-        for (index, character) in text.enumerated() {
-            guard let scalar = character.unicodeScalars.first,
-                  let glyph = ProceduralGlyph.forScalar(scalar)
-            else { continue }
-            let rect = metrics.cellRect(column: index, row: 0, in: CGRect(x: 0, y: 0, width: width, height: height))
-            ProceduralDrawing.draw(glyph, in: context, cell: rect, color: color, metrics: metrics)
-        }
-        guard let image = context.makeImage(),
-              let data = image.dataProvider?.data,
-              let bytes = CFDataGetBytePtr(data)
-        else {
-            reporter.check("offscreen image is readable", false)
-            return
-        }
-        let length = CFDataGetLength(data)
-        var lit = 0
-        var index = 0
-        while index + 3 < length {
-            if bytes[index] > 0 || bytes[index + 1] > 0 || bytes[index + 2] > 0 {
-                lit += 1
-            }
-            index += 4
-        }
-        reporter.check("procedural drawing writes pixels", lit > 100, "\(lit)")
     }
 
     private static func round3(_ value: Double) -> Double {

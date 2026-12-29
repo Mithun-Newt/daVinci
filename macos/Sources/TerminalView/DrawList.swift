@@ -30,9 +30,6 @@ public struct DrawInstance: Equatable, Sendable {
     /// The quad is 1:1 with atlas texels at whole device pixels, so the
     /// fragment shader samples it with nearest filtering.
     public static let nearestTexel: UInt32 = 1 << 2
-    /// A box, block or procedural glyph whose cell-exact geometry is never
-    /// thinned or thickened by `terminal.font.thickness`.
-    public static let fixedGeometry: UInt32 = 1 << 3
 
     public init(
         kind: DrawKind,

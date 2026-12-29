@@ -363,8 +363,7 @@ public final class InstancedDrawPlanner {
                         style: style,
                         pen: pen,
                         color: color,
-                        bounds: bounds,
-                        fixedGeometry: glyph.isProcedural
+                        bounds: bounds
                     ) {
                         out.append(quad)
                     }
@@ -496,8 +495,7 @@ public final class InstancedDrawPlanner {
                     style: style,
                     pen: pen,
                     color: color,
-                    bounds: bounds,
-                    fixedGeometry: glyph.isProcedural
+                    bounds: bounds
                 ) {
                     out.append(quad)
                 }
@@ -512,8 +510,7 @@ public final class InstancedDrawPlanner {
         style: FontStyle,
         pen: CGPoint,
         color: SIMD4<Float>,
-        bounds: CGRect,
-        fixedGeometry: Bool = false
+        bounds: CGRect
     ) -> DrawInstance? {
         let key = GlyphKey(
             font: postScriptName,
@@ -534,9 +531,6 @@ public final class InstancedDrawPlanner {
         let isColor = entry.format == .bgra
         if isColor {
             flags |= DrawInstance.colorGlyph
-        }
-        if fixedGeometry {
-            flags |= DrawInstance.fixedGeometry
         }
         return DrawInstance(
             kind: .glyph,

@@ -2469,19 +2469,22 @@ of faking a lighter face.
   percentage smoothly (`d · (0.8 + 3.6|d|)` for `d = (t − 100)/100`), chosen
   so 60 and 140 land near 60% and 140% of the 100 ink while the default sits
   at 13.5% less — measured, not a second hardcoded ink curve. Colour glyphs
-  keep their own branch and are unchanged. Box, block, braille and powerline
-  glyphs carry a new `fixedGeometry` instance flag, set from the shaped
-  glyph's source scalar, and skip the curve so their cell-exact geometry
-  stays. Every face gets the same bias, so bold keeps its contrast over
-  regular.
+  keep their own branch and are unchanged. P25.4 removed the codepoint-based
+  `fixedGeometry` exception: box, block, braille and powerline characters now
+  use glyphs from their resolved font and follow the same font-glyph path as
+  other characters. Glyphs selected for the existing line-box mapping still
+  draw directly from their font. Every face gets the same bias, so bold keeps
+  its contrast over regular.
 - **Live CoreText path.** A pane draws through `CoreTextTerminalRenderer`.
   When thickness is not 100, its glyphs are drawn from a bounded per-glyph
   cache of CoreText coverage masks, each reshaped by the same
   `TerminalFontThickness.coverage` rule and composited through the clip mask.
-  Procedural glyphs and line-box mapped box glyphs draw directly and are not
-  thinned. At 100 the original `CTFontDrawGlyphs` path runs unchanged. This
-  keeps the live pane's ink and glyph shapes within the test tolerance of the
-  Metal renderer.
+  Line-box mapped glyphs draw directly from their font and are not thinned.
+  All other monochrome glyphs, including box drawing, blocks, braille and
+  powerline characters, use their resolved font's glyph and coverage mask.
+  At 100 the original `CTFontDrawGlyphs` path runs unchanged. This keeps the
+  live pane's ink and glyph shapes within the test tolerance of the Metal
+  renderer.
 - **Defaults and measurement.** On the `GlyphWeightChecks` sample line at
   2×, Menlo Regular 12 pt at 100 draws 2462.2 ink on the dark palette and
   1920.3 on light; at the default 85 it draws 2128.9 dark and 1660.7 light,

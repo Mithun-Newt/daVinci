@@ -142,36 +142,11 @@ final class TerminalGlyphCoverageCache {
 }
 
 extension CoreTextTerminalRenderer {
-    /// Box drawing, block elements, braille patterns and powerline separators
-    /// keep their cell-exact geometry and are never thinned.
-    static func isProceduralScalar(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.value {
-        case 0x2500...0x257F, 0x2580...0x259F, 0x2800...0x28FF, 0xE0B0...0xE0BB:
-            return true
-        default:
-            return false
-        }
-    }
-
-    /// UTF-16 offsets in `text` whose scalar is procedural geometry.
-    static func proceduralOffsets(in text: String) -> Set<Int> {
-        var offsets = Set<Int>()
-        var offset = 0
-        for scalar in text.unicodeScalars {
-            if isProceduralScalar(scalar) { offsets.insert(offset) }
-            offset += String(scalar).utf16.count
-        }
-        return offsets
-    }
-
     /// Draw a run's placed glyphs, reshaping coverage for
-    /// `terminal.font.thickness`. `indices` are each glyph's UTF-16 offset in
-    /// `text`, which keeps procedural glyphs on their exact geometry.
+    /// `terminal.font.thickness`.
     func drawCoverageShapedGlyphs(
         _ glyphs: [CGGlyph],
         positions: [CGPoint],
-        indices: [CFIndex],
-        text: String,
         font: CTFont,
         color: RGBAColor,
         scale: CGFloat,
@@ -183,22 +158,19 @@ extension CoreTextTerminalRenderer {
             return
         }
         let key = glyphCoverage.fontKey(for: font)
-        let procedural = Self.proceduralOffsets(in: text)
         context.saveGState()
         defer { context.restoreGState() }
         context.setFillColor(cgColor(color))
         for index in glyphs.indices {
             let glyph = glyphs[index]
             let position = positions[index]
-            let offset = index < indices.count ? Int(indices[index]) : -1
-            if !procedural.contains(offset),
-               let entry = glyphCoverage.entry(
-                   for: glyph,
-                   font: font,
-                   fontKey: key,
-                   scale: scale,
-                   thickness: thickness
-               ) {
+            if let entry = glyphCoverage.entry(
+                for: glyph,
+                font: font,
+                fontKey: key,
+                scale: scale,
+                thickness: thickness
+            ) {
                 let rect = CGRect(
                     x: position.x + entry.rect.minX,
                     y: position.y + entry.rect.minY,

@@ -651,8 +651,9 @@ native `NSSlider` from 60 to 140 with nine 10% tick marks, a whole-percentage
 readout and a Reset capsule that restores the default 85 and writes the key.
 It writes `terminal.font.thickness` and applies live; 100 keeps the face's own
 mask, lower values thin every face's strokes and higher values thicken them,
-while colour glyphs, box, block and procedural glyphs stay unchanged and bold
-keeps its contrast over regular.
+while colour glyphs stay unchanged. Box drawing, block, braille and Powerline
+characters use their resolved font's glyphs; bold keeps its contrast over
+regular.
 
 The Terminal font row is the same native menu picker as the cursor rows: its
 menu lists "SF Mono" (the system monospaced face, the empty family) and every

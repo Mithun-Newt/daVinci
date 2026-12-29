@@ -44,9 +44,6 @@
           "synthetic_italic" : false
         }
       ],
-      "procedural" : [
-
-      ],
       "runs" : [
         {
           "advance" : 39,
@@ -82,9 +79,6 @@
           "synthetic_bold" : false,
           "synthetic_italic" : false
         }
-      ],
-      "procedural" : [
-
       ],
       "runs" : [
         {
@@ -127,9 +121,6 @@
           "synthetic_bold" : false,
           "synthetic_italic" : false
         }
-      ],
-      "procedural" : [
-
       ],
       "runs" : [
         {
@@ -205,9 +196,6 @@
           "synthetic_italic" : false
         }
       ],
-      "procedural" : [
-
-      ],
       "runs" : [
         {
           "advance" : 39.006,
@@ -243,7 +231,6 @@
           "cluster" : "",
           "font" : "LastResort",
           "last_resort" : true,
-          "procedural" : "powerline",
           "scalars" : [
             "U+E0B0"
           ],
@@ -255,7 +242,6 @@
           "cluster" : "",
           "font" : "LastResort",
           "last_resort" : true,
-          "procedural" : "powerline",
           "scalars" : [
             "U+E0B2"
           ],
@@ -267,7 +253,6 @@
           "cluster" : "",
           "font" : "LastResort",
           "last_resort" : true,
-          "procedural" : "powerline",
           "scalars" : [
             "U+E0B4"
           ],
@@ -279,7 +264,6 @@
           "cluster" : "",
           "font" : "LastResort",
           "last_resort" : true,
-          "procedural" : "powerline",
           "scalars" : [
             "U+E0B8"
           ],
@@ -291,7 +275,6 @@
           "cluster" : "",
           "font" : "LastResort",
           "last_resort" : true,
-          "procedural" : "powerline",
           "scalars" : [
             "U+E0B9"
           ],
@@ -303,7 +286,6 @@
           "cluster" : "",
           "font" : "LastResort",
           "last_resort" : true,
-          "procedural" : "powerline",
           "scalars" : [
             "U+E0BA"
           ],
@@ -315,7 +297,6 @@
           "cluster" : "",
           "font" : "LastResort",
           "last_resort" : true,
-          "procedural" : "powerline",
           "scalars" : [
             "U+E0BB"
           ],
@@ -323,15 +304,6 @@
           "synthetic_bold" : false,
           "synthetic_italic" : false
         }
-      ],
-      "procedural" : [
-        "U+E0B0|powerline|poly(0.000 0.000; 16.000 16.000; 0.000 32.000)",
-        "U+E0B2|powerline|poly(16.000 0.000; 0.000 16.000; 16.000 32.000)",
-        "U+E0B4|powerline|poly(0.000 0.000; 8.000 0.000; 9.561 0.307; 11.061 1.218; 12.445 2.696; 13.657 4.686; 14.652 7.111; 15.391 9.877; 15.846 12.879; 16.000 16.000; 15.846 19.121; 15.391 22.123; 14.652 24.889; 13.657 27.314; 12.445 29.304; 11.061 30.782; 9.561 31.693; 8.000 32.000; 0.000 32.000)",
-        "U+E0B8|powerline|poly(0.000 32.000; 16.000 32.000; 0.000 0.000)",
-        "U+E0B9|powerline|poly(16.000 32.000; 0.000 32.000; 16.000 0.000)",
-        "U+E0BA|powerline|poly(0.000 0.000; 16.000 0.000; 0.000 32.000)",
-        "U+E0BB|powerline|poly(16.000 0.000; 0.000 0.000; 16.000 32.000)"
       ],
       "runs" : [
         {
@@ -360,7 +332,6 @@
           "cluster" : "┌",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+250C"
           ],
@@ -372,7 +343,6 @@
           "cluster" : "─",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2500"
           ],
@@ -384,7 +354,6 @@
           "cluster" : "┬",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+252C"
           ],
@@ -396,7 +365,6 @@
           "cluster" : "─",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2500"
           ],
@@ -408,7 +376,6 @@
           "cluster" : "╮",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+256E"
           ],
@@ -420,7 +387,6 @@
           "cluster" : "╔",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2554"
           ],
@@ -432,7 +398,6 @@
           "cluster" : "═",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2550"
           ],
@@ -444,7 +409,6 @@
           "cluster" : "╬",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+256C"
           ],
@@ -456,7 +420,6 @@
           "cluster" : "═",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2550"
           ],
@@ -468,7 +431,6 @@
           "cluster" : "╗",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2557"
           ],
@@ -480,7 +442,6 @@
           "cluster" : "╭",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+256D"
           ],
@@ -492,7 +453,6 @@
           "cluster" : "─",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2500"
           ],
@@ -504,7 +464,6 @@
           "cluster" : "╯",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+256F"
           ],
@@ -527,7 +486,6 @@
           "cluster" : "╰",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2570"
           ],
@@ -539,7 +497,6 @@
           "cluster" : "╱",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2571"
           ],
@@ -551,7 +508,6 @@
           "cluster" : "╲",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2572"
           ],
@@ -563,7 +519,6 @@
           "cluster" : "╳",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "box",
           "scalars" : [
             "U+2573"
           ],
@@ -571,25 +526,6 @@
           "synthetic_bold" : false,
           "synthetic_italic" : false
         }
-      ],
-      "procedural" : [
-        "U+250C|box|stroke(2.000; 8.000 16.000; 8.000 32.000); stroke(2.000; 8.000 16.000; 16.000 16.000)",
-        "U+2500|box|stroke(2.000; 8.000 16.000; 16.000 16.000); stroke(2.000; 8.000 16.000; 0.000 16.000)",
-        "U+252C|box|stroke(2.000; 8.000 16.000; 8.000 32.000); stroke(2.000; 8.000 16.000; 16.000 16.000); stroke(2.000; 8.000 16.000; 0.000 16.000)",
-        "U+2500|box|stroke(2.000; 8.000 16.000; 16.000 16.000); stroke(2.000; 8.000 16.000; 0.000 16.000)",
-        "U+256E|box|stroke(2.000; 0.000 16.000; 0.784 16.077; 1.561 16.307; 2.322 16.689; 3.061 17.218; 3.771 17.889; 4.445 18.696; 5.075 19.632; 5.657 20.686; 6.184 21.850; 6.652 23.111; 7.055 24.458; 7.391 25.877; 7.656 27.355; 7.846 28.879; 7.961 30.432; 8.000 32.000)",
-        "U+2554|box|stroke(2.000; 4.000 12.000; 4.000 28.000); stroke(2.000; 12.000 20.000; 12.000 36.000); stroke(2.000; 4.000 12.000; 12.000 12.000); stroke(2.000; 12.000 20.000; 20.000 20.000)",
-        "U+2550|box|stroke(2.000; 4.000 12.000; 12.000 12.000); stroke(2.000; 12.000 20.000; 20.000 20.000); stroke(2.000; 4.000 12.000; -4.000 12.000); stroke(2.000; 12.000 20.000; 4.000 20.000)",
-        "U+256C|box|stroke(2.000; 4.000 12.000; 4.000 -4.000); stroke(2.000; 12.000 20.000; 12.000 4.000); stroke(2.000; 4.000 12.000; 4.000 28.000); stroke(2.000; 12.000 20.000; 12.000 36.000); stroke(2.000; 4.000 12.000; 12.000 12.000); stroke(2.000; 12.000 20.000; 20.000 20.000); stroke(2.000; 4.000 12.000; -4.000 12.000); stroke(2.000; 12.000 20.000; 4.000 20.000)",
-        "U+2550|box|stroke(2.000; 4.000 12.000; 12.000 12.000); stroke(2.000; 12.000 20.000; 20.000 20.000); stroke(2.000; 4.000 12.000; -4.000 12.000); stroke(2.000; 12.000 20.000; 4.000 20.000)",
-        "U+2557|box|stroke(2.000; 4.000 12.000; 4.000 28.000); stroke(2.000; 12.000 20.000; 12.000 36.000); stroke(2.000; 4.000 12.000; -4.000 12.000); stroke(2.000; 12.000 20.000; 4.000 20.000)",
-        "U+256D|box|stroke(2.000; 16.000 16.000; 15.216 16.077; 14.439 16.307; 13.678 16.689; 12.939 17.218; 12.229 17.889; 11.555 18.696; 10.925 19.632; 10.343 20.686; 9.816 21.850; 9.348 23.111; 8.945 24.458; 8.609 25.877; 8.344 27.355; 8.154 28.879; 8.039 30.432; 8.000 32.000)",
-        "U+2500|box|stroke(2.000; 8.000 16.000; 16.000 16.000); stroke(2.000; 8.000 16.000; 0.000 16.000)",
-        "U+256F|box|stroke(2.000; 0.000 16.000; 0.784 15.923; 1.561 15.693; 2.322 15.311; 3.061 14.782; 3.771 14.111; 4.445 13.304; 5.075 12.368; 5.657 11.314; 6.184 10.150; 6.652 8.889; 7.055 7.542; 7.391 6.123; 7.656 4.645; 7.846 3.121; 7.961 1.568; 8.000 0.000)",
-        "U+2570|box|stroke(2.000; 16.000 16.000; 15.216 15.923; 14.439 15.693; 13.678 15.311; 12.939 14.782; 12.229 14.111; 11.555 13.304; 10.925 12.368; 10.343 11.314; 9.816 10.150; 9.348 8.889; 8.945 7.542; 8.609 6.123; 8.344 4.645; 8.154 3.121; 8.039 1.568; 8.000 0.000)",
-        "U+2571|box|stroke(2.000; 16.000 0.000; 0.000 32.000)",
-        "U+2572|box|stroke(2.000; 0.000 0.000; 16.000 32.000)",
-        "U+2573|box|stroke(2.000; 16.000 0.000; 0.000 32.000); stroke(2.000; 0.000 0.000; 16.000 32.000)"
       ],
       "runs" : [
         {
@@ -628,7 +564,6 @@
           "cluster" : "█",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "block",
           "scalars" : [
             "U+2588"
           ],
@@ -640,7 +575,6 @@
           "cluster" : "▀",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "block",
           "scalars" : [
             "U+2580"
           ],
@@ -652,7 +586,6 @@
           "cluster" : "▄",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "block",
           "scalars" : [
             "U+2584"
           ],
@@ -664,7 +597,6 @@
           "cluster" : "░",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "block",
           "scalars" : [
             "U+2591"
           ],
@@ -676,7 +608,6 @@
           "cluster" : "▒",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "block",
           "scalars" : [
             "U+2592"
           ],
@@ -688,7 +619,6 @@
           "cluster" : "▓",
           "font" : "Menlo-Regular",
           "last_resort" : false,
-          "procedural" : "block",
           "scalars" : [
             "U+2593"
           ],
@@ -700,7 +630,6 @@
           "cluster" : "⠁",
           "font" : "AppleBraille",
           "last_resort" : false,
-          "procedural" : "braille",
           "scalars" : [
             "U+2801"
           ],
@@ -712,7 +641,6 @@
           "cluster" : "⠿",
           "font" : "AppleBraille",
           "last_resort" : false,
-          "procedural" : "braille",
           "scalars" : [
             "U+283F"
           ],
@@ -724,7 +652,6 @@
           "cluster" : "⣿",
           "font" : "AppleBraille",
           "last_resort" : false,
-          "procedural" : "braille",
           "scalars" : [
             "U+28FF"
           ],
@@ -732,17 +659,6 @@
           "synthetic_bold" : false,
           "synthetic_italic" : false
         }
-      ],
-      "procedural" : [
-        "U+2588|block|rect(0.000,0.000,16.000,32.000,1.000)",
-        "U+2580|block|rect(0.000,0.000,16.000,16.000,1.000)",
-        "U+2584|block|rect(0.000,16.000,16.000,16.000,1.000)",
-        "U+2591|block|rect(0.000,0.000,16.000,32.000,0.250)",
-        "U+2592|block|rect(0.000,0.000,16.000,32.000,0.500)",
-        "U+2593|block|rect(0.000,0.000,16.000,32.000,0.750)",
-        "U+2801|braille|circle(4.800,4.960,2.080)",
-        "U+283F|braille|circle(4.800,4.960,2.080); circle(4.800,12.320,2.080); circle(4.800,19.680,2.080); circle(11.200,4.960,2.080); circle(11.200,12.320,2.080); circle(11.200,19.680,2.080)",
-        "U+28FF|braille|circle(4.800,4.960,2.080); circle(4.800,12.320,2.080); circle(4.800,19.680,2.080); circle(11.200,4.960,2.080); circle(11.200,12.320,2.080); circle(11.200,19.680,2.080); circle(4.800,27.040,2.080); circle(11.200,27.040,2.080)"
       ],
       "runs" : [
         {
