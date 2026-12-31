@@ -173,6 +173,32 @@ public final class MachineWorkspaceController: NSObject, FinderSource {
         SavedMachineStore.load().map(\.host)
     }
 
+    /// Registers a discovered local container or VM target as a machine.
+    @discardableResult
+    public func connect(to target: LocalRuntimeTarget) -> MachineID {
+        let machineID = workspace.connect(to: target)
+        notifyChanged()
+        return machineID
+    }
+
+    /// Marks a container or VM machine stopped and updates any bound window
+    /// titles immediately instead of retrying or hanging.
+    public func markStopped(_ machine: MachineID) {
+        workspace.markStopped(machine)
+        for window in windows[machine] ?? [] {
+            guard let binding = bindings[ObjectIdentifier(window)] else { continue }
+            window.title = workspace.title(tabTitle: binding.title, for: binding.window)
+        }
+        notifyChanged()
+    }
+
+    /// Discovers running local containers and VMs off the main actor.
+    public nonisolated static func discoverLocalRuntimes(
+        using discovery: LocalRuntimeDiscovery = LocalRuntimeDiscovery()
+    ) -> [LocalRuntimeTarget] {
+        discovery.discoverAll()
+    }
+
     /// Take ownership of a window created by the app shell. The initial
     /// window belongs to this Mac.
     public func adopt(_ window: NSWindow, machine: MachineID? = nil) {

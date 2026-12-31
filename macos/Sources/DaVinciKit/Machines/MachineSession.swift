@@ -26,6 +26,7 @@ public enum MachineSessionEvent: Equatable, Sendable {
     case wake
     case attachSucceeded(MachineScreen)
     case attachFailed
+    case targetStopped
 }
 
 public enum MachineSessionEffect: Equatable, Sendable {
@@ -156,7 +157,13 @@ public struct MachineSession: Equatable, Sendable {
             return []
 
         case .attachFailed:
+            if case .disconnected(reason: .stopped) = state { return [] }
             return retryAfterFailure()
+
+        case .targetStopped:
+            guard state != .disconnected(reason: .stopped) else { return [] }
+            state = .disconnected(reason: .stopped)
+            return [.detach, .keepScreen]
         }
     }
 

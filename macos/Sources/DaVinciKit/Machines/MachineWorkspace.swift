@@ -63,6 +63,33 @@ public struct MachineWorkspace: Equatable, Sendable {
         return id
     }
 
+    /// Add a local container or VM target, reusing its existing machine if present.
+    @discardableResult
+    public mutating func connect(
+        to target: LocalRuntimeTarget,
+        id: MachineID = MachineID()
+    ) -> MachineID {
+        if let existing = order.first(where: { machines[$0]?.runtimeTarget == target }) {
+            return existing
+        }
+        machines[id] = Machine(
+            id: id,
+            host: nil,
+            runtimeTarget: target,
+            state: .connecting(attempt: 1)
+        )
+        order.append(id)
+        return id
+    }
+
+    /// Marks a container or VM machine stopped so its windows stop retrying and
+    /// show "Stopped" instead of hanging.
+    public mutating func markStopped(_ id: MachineID) {
+        guard var value = machines[id], !value.isLocal else { return }
+        value.state = .disconnected(reason: .stopped)
+        machines[id] = value
+    }
+
     public mutating func removeMachine(_ id: MachineID) {
         guard id != localMachineID else { return }
         machines.removeValue(forKey: id)

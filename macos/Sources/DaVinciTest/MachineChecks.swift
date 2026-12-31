@@ -16,6 +16,7 @@ enum MachineChecks {
         quickConnectChecks(check)
         menuModelChecks(check)
         sessionMenuChecks(check)
+        localRuntimeChecks(check)
     }
 
     private static func menuModelChecks(_ check: (String, Bool) -> Void) {
@@ -758,6 +759,122 @@ enum MachineChecks {
         )
         remoteWindow.orderOut(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+
+    private static func localRuntimeChecks(_ check: (String, Bool) -> Void) {
+        let dockerJSON = """
+        {"ID":"abc123def456","Names":"dev-box","Image":"ubuntu:24.04","State":"running"}
+        {"ID":"dead0000","Names":"old-box","Image":"alpine","State":"exited"}
+        {"ID":"-flag","Names":"bad-flag","State":"running"}
+        {"ID":"bad;name","Names":"bad","State":"running"}
+        """
+        let podmanJSON = """
+        [{"Id":"pod01","Names":["/api-server"],"Image":"fedora:41","State":"running"}]
+        """
+        let limaJSON = """
+        {"name":"ubuntu-dev","status":"Running"}
+        {"name":"stopped-vm","status":"Stopped"}
+        """
+        let orbJSON = """
+        [{"name":"fedora","state":"running","distro":"fedora"},{"name":"debian","state":"stopped"}]
+        """
+        let tartJSON = """
+        [{"Name":"macos-ci","State":"running"},{"Name":"idle-vm","State":"stopped"}]
+        """
+
+        let runner = FakeLocalCommandRunner(responses: [
+            "docker": .success(LocalCommandOutput(stdout: Data(dockerJSON.utf8))),
+            "podman": .success(LocalCommandOutput(stdout: Data(podmanJSON.utf8))),
+            "limactl": .success(LocalCommandOutput(stdout: Data(limaJSON.utf8))),
+            "orbctl": .success(LocalCommandOutput(stdout: Data(orbJSON.utf8))),
+            "tart": .success(LocalCommandOutput(stdout: Data(tartJSON.utf8))),
+        ])
+        let discovery = LocalRuntimeDiscovery(runner: runner)
+        let found = discovery.discoverAll()
+        check(
+            "local runtimes: parses running targets and rejects stopped or hostile entries",
+            found.count == 5
+                && found.contains { $0.runtime == .docker && $0.identifier == "abc123def456" && $0.displayName == "dev-box" }
+                && found.contains { $0.runtime == .podman && $0.identifier == "pod01" && $0.displayName == "api-server" }
+                && found.contains { $0.runtime == .lima && $0.identifier == "ubuntu-dev" }
+                && found.contains { $0.runtime == .orbstack && $0.identifier == "fedora" }
+                && found.contains { $0.runtime == .tart && $0.identifier == "macos-ci" }
+                && !found.contains { $0.identifier == "dead0000" || $0.identifier == "-flag" || $0.identifier == "bad;name" }
+        )
+
+        let missingRunner = FakeLocalCommandRunner(responses: [
+            "docker": .failure(.executableNotFound),
+            "podman": .success(LocalCommandOutput(stdout: Data("{bad json".utf8))),
+            "limactl": .success(LocalCommandOutput(stdout: Data(repeating: 0x61, count: LocalRuntimeDiscovery.maxOutputBytes + 16))),
+            "orbctl": .failure(.timedOut),
+            "tart": .success(LocalCommandOutput(exitCode: 1)),
+        ])
+        check(
+            "local runtimes: skips missing, malformed, oversized, timed-out and failing CLIs",
+            LocalRuntimeDiscovery(runner: missingRunner).discoverAll().isEmpty
+        )
+
+        let target = LocalRuntimeTarget(runtime: .docker, identifier: "abc123def456", displayName: "dev-box")!
+        check(
+            "local runtimes: builds explicit argv without a shell",
+            target.execArguments() == ["exec", "-i", "abc123def456", "davincid", "bridge"]
+                && LocalRuntimeTarget(runtime: .lima, identifier: "ubuntu-dev")!.execArguments()
+                    == ["shell", "ubuntu-dev", "--", "davincid", "bridge"]
+                && LocalRuntimeTarget(runtime: .orbstack, identifier: "fedora")!.execArguments()
+                    == ["run", "-m", "fedora", "--", "davincid", "bridge"]
+        )
+
+        // Open container machine -> persistent pane -> target stops -> Stopped title, no retry, input rejected.
+        var workspace = MachineWorkspace()
+        let machineID = workspace.connect(to: target)
+        let duplicateID = workspace.connect(to: target)
+        let windowID = WindowID()
+        try? workspace.bind(window: windowID, to: machineID)
+        var session = MachineSession(machine: machineID, paneID: UUID())
+        let snapshot = MachineScreen.blank(paneID: session.paneID, sequence: 1)
+        _ = session.apply(.attachSucceeded(snapshot))
+        let stopEffects = session.apply(.targetStopped)
+        let lateRetry = session.apply(.attachFailed)
+        let inputAccepted = session.sendInput([0x61])
+        workspace.markStopped(machineID)
+        let stoppedTitle = workspace.title(tabTitle: "Terminal", for: windowID)
+        let stoppedMachine = workspace.machine(machineID)
+        let stopReason = LocalRuntimeDiscovery.disconnectReason(
+            stderr: "Error response from daemon: container dev-box is not running",
+            exitCode: 1
+        )
+        check(
+            "local runtimes: stopped container marks machine Stopped, stops retries, rejects input and names window",
+            machineID == duplicateID
+                && stoppedMachine?.isLocal == false
+                && stoppedMachine?.state == .disconnected(reason: .stopped)
+                && stoppedMachine?.state.isReconnecting == false
+                && stoppedMachine?.state.acceptsInput == false
+                && stopEffects == [.detach, .keepScreen]
+                && lateRetry.isEmpty
+                && !inputAccepted
+                && session.droppedInputBytes == 1
+                && session.showsLastScreen
+                && stoppedTitle == "Terminal — dev-box — Stopped"
+                && stopReason == .stopped
+                && workspace.finderItems().contains { $0.action == .focusMachine(machineID) }
+        )
+    }
+
+    private struct FakeLocalCommandRunner: LocalCommandRunning {
+        let responses: [String: Result<LocalCommandOutput, LocalCommandError>]
+
+        func run(
+            executable: String,
+            arguments: [String],
+            timeoutSeconds: TimeInterval,
+            maxOutputBytes: Int
+        ) throws -> LocalCommandOutput {
+            guard let response = responses[executable] else {
+                throw LocalCommandError.executableNotFound
+            }
+            return try response.get()
+        }
     }
 
     private static func contains<T: NSView>(
