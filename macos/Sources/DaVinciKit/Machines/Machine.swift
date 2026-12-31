@@ -70,6 +70,7 @@ public enum MachineDisconnectReason: String, Equatable, Sendable {
     case authentication
     case closed
     case daemonRestarted
+    case stopped
 
     public var label: String {
         switch self {
@@ -80,6 +81,7 @@ public enum MachineDisconnectReason: String, Equatable, Sendable {
         case .authentication: "Authentication failed"
         case .closed: "Disconnected"
         case .daemonRestarted: "Daemon restarted"
+        case .stopped: "Stopped"
         }
     }
 }
@@ -121,24 +123,27 @@ public enum MachineConnectionState: Equatable, Sendable {
     }
 }
 
-/// A machine the app knows how to reach. A nil host is this Mac, which needs
-/// no SSH session.
+/// A machine the app knows how to reach. A machine with neither an SSH host
+/// nor a local runtime target is this Mac.
 public struct Machine: Equatable, Sendable {
     public let id: MachineID
     public let host: MachineHost?
+    public let runtimeTarget: LocalRuntimeTarget?
     public var state: MachineConnectionState
 
     public init(
         id: MachineID = MachineID(),
         host: MachineHost?,
+        runtimeTarget: LocalRuntimeTarget? = nil,
         state: MachineConnectionState = .connecting(attempt: 1)
     ) {
         self.id = id
         self.host = host
+        self.runtimeTarget = runtimeTarget
         self.state = state
     }
 
-    public var isLocal: Bool { host == nil }
+    public var isLocal: Bool { host == nil && runtimeTarget == nil }
 
     /// The local machine's user-visible name. macOS reports the computer name
     /// through `Host`; "This Mac" is only the fallback when the system gives
@@ -151,5 +156,7 @@ public struct Machine: Equatable, Sendable {
         return "This Mac"
     }
 
-    public var displayName: String { host?.displayName ?? Machine.localDisplayName }
+    public var displayName: String {
+        host?.displayName ?? runtimeTarget?.displayName ?? Machine.localDisplayName
+    }
 }

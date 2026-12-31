@@ -22,6 +22,7 @@ pub const attach = @import("attach.zig");
 pub const connection = @import("connection.zig");
 pub const app = @import("app.zig");
 pub const ssh = @import("ssh.zig");
+pub const container = @import("container.zig");
 
 pub const MachineId = machine.MachineId;
 pub const ScopedId = machine.ScopedId;
@@ -354,6 +355,7 @@ test {
     _ = connection;
     _ = app;
     _ = ssh;
+    _ = container;
     _ = machine;
     _ = @import("client.zig");
     _ = @import("remote-test.zig");

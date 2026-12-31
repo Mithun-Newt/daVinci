@@ -63,6 +63,7 @@ public enum RemoteHostStatus: Equatable, Sendable {
         case .sleep: "The Mac went to sleep."
         case .appQuit: "daVinci quit the connection."
         case .daemonRestarted: "The remote daemon restarted."
+        case .stopped: "The container or VM stopped."
         case .closed: "Not connected."
         }
     }
